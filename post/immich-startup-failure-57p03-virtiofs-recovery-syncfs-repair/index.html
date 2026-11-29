@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
-<link rel="shortcut icon" href="https://lijianfei.com/favicon.ico?v=1795745888143">
+<link rel="shortcut icon" href="https://lijianfei.com/favicon.ico?v=1795937311126">
 <link href="https://cdn.jsdelivr.net/npm/remixicon@2.3.0/fonts/remixicon.css" rel="stylesheet">
 <link rel="stylesheet" href="https://lijianfei.com/styles/main.css">
 <link rel="stylesheet" href="/search.css?v=5ad01d28">
@@ -43,7 +43,7 @@
 
     <link rel="canonical" href="https://lijianfei.com/post/immich-startup-failure-57p03-virtiofs-recovery-syncfs-repair/">
     <meta name="description" content="作为个人私有云相册的核心中枢，Immich 承载了我近百 GB 的珍贵历史照片与视频元数据。为了保障宿主机内置硬盘的空间充裕，我一直将 Immich 的全量媒体库与 PostgreSQL 数据库目录持久化在外置高速固态硬盘（/Volumes..." />
-    <meta name="keywords" content="Immich,PostgreSQL,VirtioFS,数据库恢复,性能调优,Docker,故障排查" />
+    <meta name="keywords" content="Immich,PostgreSQL,Docker,VirtioFS,故障排查,数据库恢复,性能调优" />
 
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="article">
@@ -61,15 +61,15 @@
     
     <meta property="article:tag" content="PostgreSQL">
     
+    <meta property="article:tag" content="Docker">
+    
     <meta property="article:tag" content="VirtioFS">
+    
+    <meta property="article:tag" content="故障排查">
     
     <meta property="article:tag" content="数据库恢复">
     
     <meta property="article:tag" content="性能调优">
-    
-    <meta property="article:tag" content="Docker">
-    
-    <meta property="article:tag" content="故障排查">
     
 
     <!-- Twitter -->
@@ -412,7 +412,7 @@
       <div class="main-content">
         <div class="site-header">
   <a href="https://lijianfei.com">
-  <img class="avatar" src="https://lijianfei.com/images/avatar.png?v=1795745888143" alt="">
+  <img class="avatar" src="https://lijianfei.com/images/avatar.png?v=1795937311126" alt="">
   </a>
   <h1 class="site-title">
     lijianfei.com
@@ -455,7 +455,11 @@
         </a>
       
     
-    <button type="button" class="menu-search-btn" aria-label="搜索全站文章"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg><span>搜索</span><kbd class="menu-search-kbd">⌘K</kbd></button>
+    <button type="button" class="menu-search-btn" aria-label="搜索全站文章">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+      <span>搜索</span>
+      <kbd class="menu-search-kbd">⌘K</kbd>
+    </button>
   </div>
   <div class="social-container">
     
@@ -847,8 +851,16 @@
                   # PostgreSQL
                 </a>
               
+                <a href="https://lijianfei.com/tag/docker/" class="post-tag">
+                  # Docker
+                </a>
+              
                 <a href="https://lijianfei.com/tag/virtiofs/" class="post-tag">
                   # VirtioFS
+                </a>
+              
+                <a href="https://lijianfei.com/tag/gu-zhang-pai-cha/" class="post-tag">
+                  # 故障排查
                 </a>
               
                 <a href="https://lijianfei.com/tag/shu-ju-ku-hui-fu/" class="post-tag">
@@ -857,14 +869,6 @@
               
                 <a href="https://lijianfei.com/tag/xing-neng-diao-you/" class="post-tag">
                   # 性能调优
-                </a>
-              
-                <a href="https://lijianfei.com/tag/docker/" class="post-tag">
-                  # Docker
-                </a>
-              
-                <a href="https://lijianfei.com/tag/gu-zhang-pai-cha/" class="post-tag">
-                  # 故障排查
                 </a>
               
             </div>
@@ -877,9 +881,9 @@
 <p>然而，在近期的日常维护与版本平滑演进中，这套外置存储架构却接连遭遇了两场惊心动魄的险情：先是在例行执行版本有保护升级（<code>v3.2.2</code> 至 <code>v3.3.3</code>）的全量冷备时，PostgreSQL 抛出了致命的数据页校验和损坏错误（<code>page verification failed</code>）；紧接着在宿主机休眠唤醒与重启后，<code>immich-server</code> 容器突发陷入了无休止的 <code>Restarting (1)</code> 崩溃循环，Web 前端彻底瘫痪。在这篇文章中，我将完整复盘这两起事故的底层技术根因，深入拆解 VirtioFS 跨层挂载下的文件同步陷阱、PostgreSQL 崩溃恢复机制与事务级坏块无损手术实操。</p>
 <!-- more -->
 <hr>
-<h2 id="一-故障现象从版本升级受阻到容器启动无限死循环">一、故障现象：从版本升级受阻到容器启动无限死循环</h2>
+<h2 id="一-故障现象-从版本升级受阻到容器启动无限死循环">一、故障现象：从版本升级受阻到容器启动无限死循环</h2>
 <p>本次针对 Immich 的维护工作主要分为两个关键战役：升级前的全面健康核查与升级后的异常启动死循环排查。</p>
-<h3 id="1-升级前险情pg_dumpall-遭遇数据页校验和损坏checksum-mismatch">1. 升级前险情：<code>pg_dumpall</code> 遭遇数据页校验和损坏（Checksum Mismatch）</h3>
+<h3 id="1-升级前险情-pg_dumpall-遭遇数据页校验和损坏-checksum-mismatch">1. 升级前险情：<code>pg_dumpall</code> 遭遇数据页校验和损坏（Checksum Mismatch）</h3>
 <p>在将 Immich 升级至 <code>v3.3.3</code> 之前，我遵循最严苛的数据安全准则，准备先对运行在 <code>PostgreSQL 14.19</code> 上的整个数据库做一次全量冷备份。然而，在执行备份脚本时，终端却突然弹出了红色告警并强行中断：</p>
 <pre><code class="language-text">pg_dump: WARNING: page verification failed, calculated checksum 45601 but expected 33863
 pg_dump: error: Error message from server: ERROR: invalid page in block 262 of relation base/16384/17154
@@ -891,7 +895,7 @@ pg_dump: error: Error message from server: ERROR: invalid page in block 262 of r
 <li><strong>虚拟磁盘 BTRFS 报错</strong>：在拉取新版本镜像层时，OrbStack 虚拟内核抛出 <code>BTRFS error (device vdb1): bad tree block start</code>，触发了虚拟文件系统的强制只读（<code>forced readonly</code>）。</li>
 </ul>
 <p>很显然，外置移动硬盘在历史运行中遭遇过宿主机异常断电或未完全卸载即拔出的情况，留下了多处块级伤痕。</p>
-<h3 id="2-升级后核心故障immich-server-陷入-restarting-1-循环">2. 升级后核心故障：<code>immich-server</code> 陷入 <code>Restarting (1)</code> 循环</h3>
+<h3 id="2-升级后核心故障-immich-server-陷入-restarting-1-循环">2. 升级后核心故障：<code>immich-server</code> 陷入 <code>Restarting (1)</code> 循环</h3>
 <p>在完成数据坏块修复与版本升级后，本以为一切万事大吉，但在宿主机经历一次休眠唤醒并重启容器组后，新的严重故障爆发了：</p>
 <p>执行 <code>docker compose ps</code> 观测，<code>immich_server</code> 持续处于 <code>Restarting (1)</code> 状态，外部访问 <code>http://localhost:2283</code> 提示连接被拒绝（Connection Refused）。</p>
 <p>查看 <code>immich_server</code> 容器实时日志，捕获到了高频抛出的致命崩溃堆栈：</p>
@@ -911,7 +915,7 @@ FATAL:  the database system is starting up
 </code></pre>
 <p>这个所谓的“启动恢复过程”竟然整整持续了 <strong>8～10 分钟以上</strong>！在这漫长的 10 分钟内，数据库拒绝任何外部客户端的读写握手。</p>
 <hr>
-<h2 id="二-根因深度逆向virtiofs-性能泥潭与容器启动编排缺陷">二、根因深度逆向：VirtioFS 性能泥潭与容器启动编排缺陷</h2>
+<h2 id="二-根因深度逆向-virtiofs-性能泥潭与容器启动编排缺陷">二、根因深度逆向：VirtioFS 性能泥潭与容器启动编排缺陷</h2>
 <p>为什么原本只需回放几兆字节预写式日志（WAL）的 PostgreSQL，在外置固态硬盘上竟然需要卡顿 10 分钟？为什么 <code>immich-server</code> 会因为数据库的延迟恢复而直接崩溃致死？</p>
 <p>我将整个故障的层层传导链路梳理如下：</p>
 <pre><code class="language-mermaid">flowchart TD
@@ -930,7 +934,7 @@ FATAL:  the database system is starting up
     style G fill:#9a3412,stroke:#f97316,color:#fff
     style J fill:#7f1d1d,stroke:#f87171,color:#fff
 </code></pre>
-<h3 id="1-根因剖析一postgresql-默认-fsync-恢复机制在外置盘-virtiofs-下的几何级放大">1. 根因剖析一：PostgreSQL 默认 <code>fsync</code> 恢复机制在外置盘 + VirtioFS 下的几何级放大</h3>
+<h3 id="1-根因剖析一-postgresql-默认-fsync-恢复机制在外置盘-virtiofs-下的几何级放大">1. 根因剖析一：PostgreSQL 默认 <code>fsync</code> 恢复机制在外置盘 + VirtioFS 下的几何级放大</h3>
 <p>深入研读 PostgreSQL 内核的崩溃恢复（Crash Recovery）机制可以发现，当数据库进程被 <code>SIGKILL</code>、断电或宿主机休眠强行终止时，控制文件 <code>global/pg_control</code> 中记录的状态不是正常的 <code>DB_SHUTDOWNED</code>，而是 <code>DB_IN_CRASH_RECOVERY</code> 或 <code>DB_SHUTDOWNED_IN_RECOVERY</code>。</p>
 <p>在下一次启动时，PostgreSQL 的启动进程（<code>startup process</code>）会进入 <code>StartupXLOG()</code>。在真正读取并回放 WAL 记录（<code>redo</code>）之前，内核出于严谨的数据持久性保障，必须先调用 <code>SyncDataDirectory()</code> 将整个数据目录里的脏数据进行一次全局强制刷盘，以防基础数据文件在后续追加写入时因文件系统缓存不一致导致更严重的覆写损坏。</p>
 <p>而在 PostgreSQL 14 中，控制预同步方式的参数 <code>recovery_init_sync_method</code> 默认值为：</p>
@@ -946,7 +950,7 @@ FATAL:  the database system is starting up
 </ol>
 <p>根据实测，在 VirtioFS + 外置存储链路上，单次 <code>fsync()</code> 的端到端往返耗时高达 150～300 毫秒。<strong>数千个文件依次串行执行 <code>fsync()</code>，总体耗时被硬生生拖长到了 8～10 分钟！</strong></p>
 <p>在此期间，WAL 回放根本尚未开始（实测后续的 WAL 日志重放本身仅耗时 <code>&lt; 0.8 秒</code>），整个数据库进程完全对外失联。</p>
-<h3 id="2-根因剖析二docker-composeyml-依赖编排缺少健康检查门控">2. 根因剖析二：<code>docker-compose.yml</code> 依赖编排缺少健康检查门控</h3>
+<h3 id="2-根因剖析二-docker-compose-yml-依赖编排缺少健康检查门控">2. 根因剖析二：<code>docker-compose.yml</code> 依赖编排缺少健康检查门控</h3>
 <p>另一个导致容器直接崩溃的罪魁祸首，出在 Immich 默认的 Docker Compose 编排写法上。</p>
 <p>此前 <code>docker-compose.yml</code> 中的 <code>immich-server</code> 服务依赖项配置如下：</p>
 <pre><code class="language-yaml">depends_on:
@@ -964,15 +968,15 @@ FATAL:  the database system is starting up
 <li>Docker 根据 <code>restart: always</code> 策略重新拉起 <code>immich-server</code>，再次连接、再次崩溃……从而陷入了持续的 <code>Restarting (1)</code> 死循环，并触发 Docker 的指数退避惩罚。</li>
 </ol>
 <hr>
-<h2 id="三-实战排障与修复方案从事务坏块微创手术到-042-秒极速自愈">三、实战排障与修复方案：从事务坏块微创手术到 0.42 秒极速自愈</h2>
+<h2 id="三-实战排障与修复方案-从事务坏块微创手术到-0-42-秒极速自愈">三、实战排障与修复方案：从事务坏块微创手术到 0.42 秒极速自愈</h2>
 <p>明确了底层两重瓶颈后，我制定了针对性的修复管线：首先解决物理坏块并实施安全升级，随后彻底根除启动同步延迟与编排缺陷。</p>
-<h3 id="1-数据库损坏页的无损抢救zero_damaged_pages-事务内手术">1. 数据库损坏页的无损抢救（<code>zero_damaged_pages</code> 事务内手术）</h3>
+<h3 id="1-数据库损坏页的无损抢救-zero_damaged_pages-事务内手术">1. 数据库损坏页的无损抢救（<code>zero_damaged_pages</code> 事务内手术）</h3>
 <p>面对 <code>public.asset_job_status</code> 表 Block 262 抛出的校验和失败问题，很多网管的第一反应是直接清空表或通过物理删除文件来暴力重建，这对于强外键约束的复杂系统往往会带来灾难性的级联数据破坏。</p>
 <p>我采取了更为严密的手术方案：</p>
-<h4 id="步骤一全库表级强制顺序扫描校验">步骤一：全库表级强制顺序扫描校验</h4>
+<h4>步骤一：全库表级强制顺序扫描校验</h4>
 <p>为了确认坏块是否蔓延至相册核心业务表，我通过连接数据库，对 <code>public</code> 下的所有表执行全量顺序扫描（强制 <code>SET enable_indexscan = off; SET enable_bitmapscan = off;</code>）。扫描证实：核心的 <code>asset</code>（资产表）、<code>exif</code>（照片元数据表）、<code>person</code>（人物面孔表）、<code>album</code>（相册表）与 <code>users</code>（用户表）全部 <strong>100% 完好无损</strong>，唯独 <code>asset_job_status</code> 表存在 4 个物理块（Block 262～265）校验和破损。</p>
 <p><code>asset_job_status</code> 表在 Immich 中主要用于记录后台异步任务（如人脸识别、转码、EXIF 提取等）的处理时间戳，不包含原始照片的物理哈希与存储路径。</p>
-<h4 id="步骤二开启局部损坏页规避并导出可用记录">步骤二：开启局部损坏页规避并导出可用记录</h4>
+<h4>步骤二：开启局部损坏页规避并导出可用记录</h4>
 <p>PostgreSQL 提供了开发者级参数 <code>zero_damaged_pages</code>。当开启该参数时，如果系统检测到损坏的数据页头，不会抛出致命错误，而是自动将该损坏页全部视为空白页（填充零字节），从而允许 <code>SELECT</code> 继续向后读取。</p>
 <p>为了防止该危险参数污染全局实例，我将其严格限制在只读显式事务内：</p>
 <pre><code class="language-sql">BEGIN;
@@ -985,7 +989,7 @@ SELECT * FROM public.asset_job_status;
 COMMIT;
 </code></pre>
 <p>实测从该表中成功抢救出 44,178 条完好记录。</p>
-<h4 id="步骤三资产对比与缺失记录补齐">步骤三：资产对比与缺失记录补齐</h4>
+<h4>步骤三：资产对比与缺失记录补齐</h4>
 <p>通过查询主资产表 <code>public.asset</code>，当时全库实际共有 44,191 条资产记录。也就是说，损坏的 4 个物理页上恰好对应了缺失的 13 个资产 ID（<code>44,191 - 44,178 = 13</code>）。</p>
 <p>我通过 <code>EXCEPT</code> 差集运算快速锁定了这 13 个资产的主键 ID，并将它们作为初始空任务状态补回新表，最后原子替换原表并重建主外键约束：</p>
 <pre><code class="language-sql">BEGIN;
@@ -1013,9 +1017,9 @@ COMMIT;
 VACUUM FULL ANALYZE public.asset_job_status;
 </code></pre>
 <p>手术完成后，我再次执行 <code>pg_dumpall | gzip -c</code> 进行全量导出，备份过程流畅通过，没有出现任何校验和警告，成功产出了 <code>199MB</code> 的完备冷备份包。</p>
-<h3 id="2-根除-10-分钟挂起引入-recovery_init_sync_method-syncfs">2. 根除 10 分钟挂起：引入 <code>recovery_init_sync_method = syncfs</code></h3>
+<h3 id="2-根除-10-分钟挂起-引入-recovery_init_sync_method-syncfs">2. 根除 10 分钟挂起：引入 <code>recovery_init_sync_method = syncfs</code></h3>
 <p>物理数据修复后，必须从底层彻底解决外置盘在 VirtioFS 下漫长遍历 <code>fsync</code> 的痛点。</p>
-<p>PostgreSQL 在 13 及 14 版本中引入了更为高效的预同步机制：<code>syncfs</code>。<br>
+<p>PostgreSQL 在 13 及 14 版本中引入了更为高效的预同步机制：<code>syncfs</code>。
 在标准的 Linux 5.8+ 现代内核上，系统调用 <code>syncfs(fd)</code> 允许用户进程仅传入某个目录下打开的一个文件描述符，内核就会针对该文件描述符所属的<strong>整个底层文件系统超级块发起统一的脏数据刷盘操作</strong>。</p>
 <p>通过这一特性，PostgreSQL 不再需要去遍历成千上万个文件一个个执行 <code>fsync()</code>，而是仅仅需要：</p>
 <ol>
@@ -1023,7 +1027,7 @@ VACUUM FULL ANALYZE public.asset_job_status;
 <li>执行一次 <code>syncfs()</code>；</li>
 <li>关闭句柄，直接进入 WAL 重放环节！</li>
 </ol>
-<h4 id="实施配置">实施配置</h4>
+<h4>实施配置</h4>
 <p>Immich 官方使用的定制化镜像（<code>ghcr.io/tensorchord/pgvecto-rs</code>）在容器内的 <code>/etc/postgresql/postgresql.conf</code> 文件末尾包含了一行关键引用：</p>
 <pre><code class="language-text">include_if_exists '/var/lib/postgresql/data/postgresql.override.conf'
 </code></pre>
@@ -1033,7 +1037,7 @@ VACUUM FULL ANALYZE public.asset_job_status;
 # one-by-one takes ~8-10 minutes, causing immich-server to fail on startup.
 recovery_init_sync_method = syncfs
 </code></pre>
-<h4 id="惊人的调优效果对比">惊人的调优效果对比</h4>
+<h4>惊人的调优效果对比</h4>
 <p>在配置生效后，我模拟了容器非正常关机并重新拉起。通过 <code>docker logs -f immich_postgres</code> 查看启动日志，奇迹出现了：</p>
 <pre><code class="language-text">LOG:  database system was interrupted; last known up at 2026-10-16 02:11:05 UTC
 LOG:  database system was not properly shut down; automatic recovery in progress
@@ -1049,7 +1053,7 @@ LOG:  database system is ready to accept connections
     y-axis &quot;耗时 (秒)&quot; 0 --&gt; 600
     bar [540, 0.42]
 </code></pre>
-<h3 id="3-编排固化升级-docker-composeyml-健康依赖门控">3. 编排固化：升级 <code>docker-compose.yml</code> 健康依赖门控</h3>
+<h3 id="3-编排固化-升级-docker-compose-yml-健康依赖门控">3. 编排固化：升级 <code>docker-compose.yml</code> 健康依赖门控</h3>
 <p>为了彻底消除 <code>immich-server</code> 在启动时的抢跑报错隐患，必须将 Docker Compose 的依赖模式由松散的进程拉起约束升级为严密的健康门控检查。</p>
 <p>我打开 <code>docker-compose.yml</code>，对 <code>immich-server</code> 的声明块进行了重构：</p>
 <pre><code class="language-yaml">services:
@@ -1159,11 +1163,11 @@ HTTP/1.1 200 OK
 <h2 id="五-外置存储部署容器化数据库的实操避坑心得">五、外置存储部署容器化数据库的实操避坑心得</h2>
 <p>通过这次惊心动魄的实战攻坚，我总结了 3 条对于所有将容器或数据库挂载在外置存储介质（如 USB SSD / DAS 盘阵列）上的高价值避坑准则：</p>
 <ol>
-<li><strong>永远警惕跨文件系统协议（VirtioFS / 9P / NFS）下的元数据刷盘开销</strong>：<br>
+<li><strong>永远警惕跨文件系统协议（VirtioFS / 9P / NFS）下的元数据刷盘开销</strong>：
 在虚拟化或多层文件系统架构下，逐文件调用 <code>fsync()</code> 是极其高昂的致命陷阱。只要使用的是 Linux 5.8 及以上内核，务必为 PostgreSQL 开启 <code>recovery_init_sync_method = syncfs</code>，让内核底层以文件系统为单位一次性刷写脏页，避免单文件穿透带来的 I/O 乘法效应。</li>
-<li><strong>永远不要信任默认数组写法的 <code>depends_on</code></strong>：<br>
+<li><strong>永远不要信任默认数组写法的 <code>depends_on</code></strong>：
 在生产与自建家庭服务器环境中，只要后端业务进程（Node.js / Python / Go）强依赖关系型数据库或分布式缓存，就必须显式声明 <code>condition: service_healthy</code>。让应用层等待数据层通过自检探针后再点火，能够防御 90% 以上由重启冷启动时延引发的服务雪崩。</li>
-<li><strong>外置移动磁盘的断开一定要有“仪式感”</strong>：<br>
+<li><strong>外置移动磁盘的断开一定要有“仪式感”</strong>：
 绝不要因为固态硬盘速度快而在开机状态下随手拔掉雷电或 USB 连接线。在物理断开外置存储前，必须先在终端执行 <code>docker compose stop</code> 保证数据库完成 <code>DB_SHUTDOWNED</code> 干净落盘，方能彻底杜绝由块级断电部分写入（Partial Write）导致的静默校验和损坏。</li>
 </ol>
 <hr>
@@ -1180,51 +1184,23 @@ HTTP/1.1 200 OK
               </div>
               <div class="toc-container">
                 <ul class="markdownIt-TOC">
-<li>
-<ul>
-<li><a href="#%E4%B8%80-%E6%95%85%E9%9A%9C%E7%8E%B0%E8%B1%A1%E4%BB%8E%E7%89%88%E6%9C%AC%E5%8D%87%E7%BA%A7%E5%8F%97%E9%98%BB%E5%88%B0%E5%AE%B9%E5%99%A8%E5%90%AF%E5%8A%A8%E6%97%A0%E9%99%90%E6%AD%BB%E5%BE%AA%E7%8E%AF">一、故障现象：从版本升级受阻到容器启动无限死循环</a>
-<ul>
-<li><a href="#1-%E5%8D%87%E7%BA%A7%E5%89%8D%E9%99%A9%E6%83%85pg_dumpall-%E9%81%AD%E9%81%87%E6%95%B0%E6%8D%AE%E9%A1%B5%E6%A0%A1%E9%AA%8C%E5%92%8C%E6%8D%9F%E5%9D%8Fchecksum-mismatch">1. 升级前险情：<code>pg_dumpall</code> 遭遇数据页校验和损坏（Checksum Mismatch）</a></li>
-<li><a href="#2-%E5%8D%87%E7%BA%A7%E5%90%8E%E6%A0%B8%E5%BF%83%E6%95%85%E9%9A%9Cimmich-server-%E9%99%B7%E5%85%A5-restarting-1-%E5%BE%AA%E7%8E%AF">2. 升级后核心故障：<code>immich-server</code> 陷入 <code>Restarting (1)</code> 循环</a></li>
+<li class="toc-level-2"><a href="#一-故障现象-从版本升级受阻到容器启动无限死循环">一、故障现象：从版本升级受阻到容器启动无限死循环</a></li>
+<li class="toc-level-3"><a href="#1-升级前险情-pg_dumpall-遭遇数据页校验和损坏-checksum-mismatch">1. 升级前险情：pg_dumpall 遭遇数据页校验和损坏（Checksum Mismatch）</a></li>
+<li class="toc-level-3"><a href="#2-升级后核心故障-immich-server-陷入-restarting-1-循环">2. 升级后核心故障：immich-server 陷入 Restarting (1) 循环</a></li>
+<li class="toc-level-2"><a href="#二-根因深度逆向-virtiofs-性能泥潭与容器启动编排缺陷">二、根因深度逆向：VirtioFS 性能泥潭与容器启动编排缺陷</a></li>
+<li class="toc-level-3"><a href="#1-根因剖析一-postgresql-默认-fsync-恢复机制在外置盘-virtiofs-下的几何级放大">1. 根因剖析一：PostgreSQL 默认 fsync 恢复机制在外置盘 + VirtioFS 下的几何级放大</a></li>
+<li class="toc-level-3"><a href="#2-根因剖析二-docker-compose-yml-依赖编排缺少健康检查门控">2. 根因剖析二：docker-compose.yml 依赖编排缺少健康检查门控</a></li>
+<li class="toc-level-2"><a href="#三-实战排障与修复方案-从事务坏块微创手术到-0-42-秒极速自愈">三、实战排障与修复方案：从事务坏块微创手术到 0.42 秒极速自愈</a></li>
+<li class="toc-level-3"><a href="#1-数据库损坏页的无损抢救-zero_damaged_pages-事务内手术">1. 数据库损坏页的无损抢救（zero_damaged_pages 事务内手术）</a></li>
+<li class="toc-level-3"><a href="#2-根除-10-分钟挂起-引入-recovery_init_sync_method-syncfs">2. 根除 10 分钟挂起：引入 recovery_init_sync_method = syncfs</a></li>
+<li class="toc-level-3"><a href="#3-编排固化-升级-docker-compose-yml-健康依赖门控">3. 编排固化：升级 docker-compose.yml 健康依赖门控</a></li>
+<li class="toc-level-3"><a href="#4-彻底重置-orbstack-损坏镜像层并完成平滑升级">4. 彻底重置 OrbStack 损坏镜像层并完成平滑升级</a></li>
+<li class="toc-level-2"><a href="#四-最终战果与多维对比">四、最终战果与多维对比</a></li>
+<li class="toc-level-3"><a href="#关键性能与可用性指标对照表">关键性能与可用性指标对照表</a></li>
+<li class="toc-level-3"><a href="#现网实机运行健康状态验证">现网实机运行健康状态验证</a></li>
+<li class="toc-level-2"><a href="#五-外置存储部署容器化数据库的实操避坑心得">五、外置存储部署容器化数据库的实操避坑心得</a></li>
+<li class="toc-level-2"><a href="#原文链接与参考资料">原文链接与参考资料</a></li>
 </ul>
-</li>
-<li><a href="#%E4%BA%8C-%E6%A0%B9%E5%9B%A0%E6%B7%B1%E5%BA%A6%E9%80%86%E5%90%91virtiofs-%E6%80%A7%E8%83%BD%E6%B3%A5%E6%BD%AD%E4%B8%8E%E5%AE%B9%E5%99%A8%E5%90%AF%E5%8A%A8%E7%BC%96%E6%8E%92%E7%BC%BA%E9%99%B7">二、根因深度逆向：VirtioFS 性能泥潭与容器启动编排缺陷</a>
-<ul>
-<li><a href="#1-%E6%A0%B9%E5%9B%A0%E5%89%96%E6%9E%90%E4%B8%80postgresql-%E9%BB%98%E8%AE%A4-fsync-%E6%81%A2%E5%A4%8D%E6%9C%BA%E5%88%B6%E5%9C%A8%E5%A4%96%E7%BD%AE%E7%9B%98-virtiofs-%E4%B8%8B%E7%9A%84%E5%87%A0%E4%BD%95%E7%BA%A7%E6%94%BE%E5%A4%A7">1. 根因剖析一：PostgreSQL 默认 <code>fsync</code> 恢复机制在外置盘 + VirtioFS 下的几何级放大</a></li>
-<li><a href="#2-%E6%A0%B9%E5%9B%A0%E5%89%96%E6%9E%90%E4%BA%8Cdocker-composeyml-%E4%BE%9D%E8%B5%96%E7%BC%96%E6%8E%92%E7%BC%BA%E5%B0%91%E5%81%A5%E5%BA%B7%E6%A3%80%E6%9F%A5%E9%97%A8%E6%8E%A7">2. 根因剖析二：<code>docker-compose.yml</code> 依赖编排缺少健康检查门控</a></li>
-</ul>
-</li>
-<li><a href="#%E4%B8%89-%E5%AE%9E%E6%88%98%E6%8E%92%E9%9A%9C%E4%B8%8E%E4%BF%AE%E5%A4%8D%E6%96%B9%E6%A1%88%E4%BB%8E%E4%BA%8B%E5%8A%A1%E5%9D%8F%E5%9D%97%E5%BE%AE%E5%88%9B%E6%89%8B%E6%9C%AF%E5%88%B0-042-%E7%A7%92%E6%9E%81%E9%80%9F%E8%87%AA%E6%84%88">三、实战排障与修复方案：从事务坏块微创手术到 0.42 秒极速自愈</a>
-<ul>
-<li><a href="#1-%E6%95%B0%E6%8D%AE%E5%BA%93%E6%8D%9F%E5%9D%8F%E9%A1%B5%E7%9A%84%E6%97%A0%E6%8D%9F%E6%8A%A2%E6%95%91zero_damaged_pages-%E4%BA%8B%E5%8A%A1%E5%86%85%E6%89%8B%E6%9C%AF">1. 数据库损坏页的无损抢救（<code>zero_damaged_pages</code> 事务内手术）</a>
-<ul>
-<li><a href="#%E6%AD%A5%E9%AA%A4%E4%B8%80%E5%85%A8%E5%BA%93%E8%A1%A8%E7%BA%A7%E5%BC%BA%E5%88%B6%E9%A1%BA%E5%BA%8F%E6%89%AB%E6%8F%8F%E6%A0%A1%E9%AA%8C">步骤一：全库表级强制顺序扫描校验</a></li>
-<li><a href="#%E6%AD%A5%E9%AA%A4%E4%BA%8C%E5%BC%80%E5%90%AF%E5%B1%80%E9%83%A8%E6%8D%9F%E5%9D%8F%E9%A1%B5%E8%A7%84%E9%81%BF%E5%B9%B6%E5%AF%BC%E5%87%BA%E5%8F%AF%E7%94%A8%E8%AE%B0%E5%BD%95">步骤二：开启局部损坏页规避并导出可用记录</a></li>
-<li><a href="#%E6%AD%A5%E9%AA%A4%E4%B8%89%E8%B5%84%E4%BA%A7%E5%AF%B9%E6%AF%94%E4%B8%8E%E7%BC%BA%E5%A4%B1%E8%AE%B0%E5%BD%95%E8%A1%A5%E9%BD%90">步骤三：资产对比与缺失记录补齐</a></li>
-</ul>
-</li>
-<li><a href="#2-%E6%A0%B9%E9%99%A4-10-%E5%88%86%E9%92%9F%E6%8C%82%E8%B5%B7%E5%BC%95%E5%85%A5-recovery_init_sync_method-syncfs">2. 根除 10 分钟挂起：引入 <code>recovery_init_sync_method = syncfs</code></a>
-<ul>
-<li><a href="#%E5%AE%9E%E6%96%BD%E9%85%8D%E7%BD%AE">实施配置</a></li>
-<li><a href="#%E6%83%8A%E4%BA%BA%E7%9A%84%E8%B0%83%E4%BC%98%E6%95%88%E6%9E%9C%E5%AF%B9%E6%AF%94">惊人的调优效果对比</a></li>
-</ul>
-</li>
-<li><a href="#3-%E7%BC%96%E6%8E%92%E5%9B%BA%E5%8C%96%E5%8D%87%E7%BA%A7-docker-composeyml-%E5%81%A5%E5%BA%B7%E4%BE%9D%E8%B5%96%E9%97%A8%E6%8E%A7">3. 编排固化：升级 <code>docker-compose.yml</code> 健康依赖门控</a></li>
-<li><a href="#4-%E5%BD%BB%E5%BA%95%E9%87%8D%E7%BD%AE-orbstack-%E6%8D%9F%E5%9D%8F%E9%95%9C%E5%83%8F%E5%B1%82%E5%B9%B6%E5%AE%8C%E6%88%90%E5%B9%B3%E6%BB%91%E5%8D%87%E7%BA%A7">4. 彻底重置 OrbStack 损坏镜像层并完成平滑升级</a></li>
-</ul>
-</li>
-<li><a href="#%E5%9B%9B-%E6%9C%80%E7%BB%88%E6%88%98%E6%9E%9C%E4%B8%8E%E5%A4%9A%E7%BB%B4%E5%AF%B9%E6%AF%94">四、最终战果与多维对比</a>
-<ul>
-<li><a href="#%E5%85%B3%E9%94%AE%E6%80%A7%E8%83%BD%E4%B8%8E%E5%8F%AF%E7%94%A8%E6%80%A7%E6%8C%87%E6%A0%87%E5%AF%B9%E7%85%A7%E8%A1%A8">关键性能与可用性指标对照表</a></li>
-<li><a href="#%E7%8E%B0%E7%BD%91%E5%AE%9E%E6%9C%BA%E8%BF%90%E8%A1%8C%E5%81%A5%E5%BA%B7%E7%8A%B6%E6%80%81%E9%AA%8C%E8%AF%81">现网实机运行健康状态验证</a></li>
-</ul>
-</li>
-<li><a href="#%E4%BA%94-%E5%A4%96%E7%BD%AE%E5%AD%98%E5%82%A8%E9%83%A8%E7%BD%B2%E5%AE%B9%E5%99%A8%E5%8C%96%E6%95%B0%E6%8D%AE%E5%BA%93%E7%9A%84%E5%AE%9E%E6%93%8D%E9%81%BF%E5%9D%91%E5%BF%83%E5%BE%97">五、外置存储部署容器化数据库的实操避坑心得</a></li>
-<li><a href="#%E5%8E%9F%E6%96%87%E9%93%BE%E6%8E%A5%E4%B8%8E%E5%8F%82%E8%80%83%E8%B5%84%E6%96%99">原文链接与参考资料</a></li>
-</ul>
-</li>
-</ul>
-
               </div>
             </div>
           </article>
