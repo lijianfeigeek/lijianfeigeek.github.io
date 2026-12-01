@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="632" viewBox="0 0 1040 632" role="img" aria-labelledby="xhsnative-macho-title xhsnative-macho-desc">
+  <title id="xhsnative-macho-title">Mach-O 导入表符号槽位扫描与 ARM64 裸汇编跳板修复流程</title>
+  <desc id="xhsnative-macho-desc">描述 XHSNative 的 patchOlderSystems 如何通过 dladdr 定位宿主镜像、解析 Mach-O 符号表并利用 CoW 写时拷贝和 ARM64 尾跳转填补 iOS 27.1 缺失符号。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+    </marker>
+    <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+    </marker>
+    <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+    </marker>
+  </defs>
+
+  <rect width="1040" height="632" fill="#f8fafc"/>
+
+  <!-- Header -->
+  <g transform="translate(40, 24)">
+    <text x="0" y="12" fill="#5a6580" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.16em">FLOWCHART · PATCHOLDERSYSTEMS() &amp; ARM64 NAKED TRAMPOLINE</text>
+    <text x="0" y="38" fill="#0f172a" font-size="20" font-weight="700" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif">跨系统 ABI 救火：Mach-O 导入表实时填槽与 ARM64 裸汇编跳板</text>
+  </g>
+
+  <!-- Flow Connectors (drawn before nodes) -->
+  <!-- Step 1 -> Step 2 -->
+  <line x1="256" y1="156" x2="256" y2="188" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <!-- Step 2 -> Diamond -->
+  <line x1="256" y1="260" x2="256" y2="296" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <!-- Diamond (No: Already bound) -> Right End Oval -->
+  <line x1="364" y1="340" x2="520" y2="340" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+  <!-- Diamond (Yes: NULL slot) -> Down to Step 3 -->
+  <line x1="256" y1="384" x2="256" y2="420" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+  <!-- Step 3 -> Step 4 (Right) -->
+  <line x1="428" y1="464" x2="520" y2="464" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+  <!-- Step 4 -> Right Detail Box (Trampoline Target) -->
+  <path d="M 744 420 L 744 260 Q 744 252 752 252 L 752 252" fill="none" stroke="#2e5aa8" stroke-width="1.2"/>
+  <line x1="744" y1="420" x2="744" y2="268" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+
+  <!-- Arrow label masks -->
+  <rect x="380" y="324" width="116" height="16" rx="2" fill="#f8fafc"/>
+  <text x="438" y="335" fill="#4f5d75" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">*slot != NULL (Skip)</text>
+
+  <rect x="196" y="392" width="120" height="16" rx="2" fill="#f8fafc"/>
+  <text x="256" y="403" fill="#bf4520" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">*slot == NULL</text>
+
+  <!-- Node 1: Start / Locate Image (Oval rx=20) -->
+  <g transform="translate(84, 92)">
+    <rect x="0" y="0" width="344" height="64" rx="20" fill="#ffffff" stroke="#0f172a" stroke-width="1.2"/>
+    <text x="172" y="26" fill="#0f172a" font-size="13" font-weight="700" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">1. dladdr(XYTabbarController) 定位宿主镜像</text>
+    <text x="172" y="46" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">兼容 LiveContainer 等容器动态库加载（不依赖 MH_EXECUTE）</text>
+  </g>
+
+  <!-- Node 2: Scan Mach-O Load Commands -->
+  <g transform="translate(84, 188)">
+    <rect x="0" y="0" width="344" height="72" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1.2"/>
+    <text x="172" y="24" fill="#0f172a" font-size="13" font-weight="700" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">2. 解析 Mach-O 符号表与 GOT 导入指针段</text>
+    <text x="172" y="44" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">LC_SYMTAB + LC_DYSYMTAB + SEG_LINKEDIT</text>
+    <text x="172" y="60" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">扫描 S_NON_LAZY_SYMBOL_POINTERS / LAZY 匹配目标符号</text>
+  </g>
+
+  <!-- Node 3: Decision Diamond -->
+  <g transform="translate(148, 296)">
+    <polygon points="108,0 216,44 108,88 0,44" fill="#ffffff" stroke="#bf4520" stroke-width="1.4"/>
+    <text x="108" y="40" fill="#0f172a" font-size="12" font-weight="700" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">符号槽位是否为空？</text>
+    <text x="108" y="58" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">importSlot(symbol)</text>
+  </g>
+
+  <!-- Node 3-Right: End / Keep System Native (Oval rx=20) -->
+  <g transform="translate(520, 312)">
+    <rect x="0" y="0" width="224" height="56" rx="20" fill="#ececec" stroke="#4f5d75" stroke-width="1.2"/>
+    <text x="112" y="24" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">系统原生已提供，直接保留</text>
+    <text x="112" y="42" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">iOS 27.1+ 零改写退出</text>
+  </g>
+
+  <!-- Node 4: CoW Page Protection + Slot Patch (Focal Coral) -->
+  <g transform="translate(84, 420)">
+    <rect x="0" y="0" width="344" height="88" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.4"/>
+    <rect x="12" y="10" width="96" height="16" rx="2" fill="#ffffff" stroke="#bf4520" stroke-width="0.8"/>
+    <text x="60" y="21" fill="#bf4520" font-size="8" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">VM_PROT_COPY</text>
+    <text x="172" y="42" fill="#0f172a" font-size="13" font-weight="700" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif" text-anchor="middle">3. 写时拷贝改写页权限并填槽</text>
+    <text x="172" y="60" fill="#334155" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">vm_protect(READ | WRITE | COPY) → *slot = fn</text>
+    <text x="172" y="76" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">写入完毕立即还原 VM_PROT_READ 只读保护</text>
+  </g>
+
+  <!-- Node 5: Three Patched Symbols -->
+  <g transform="translate(520, 408)">
+    <rect x="0" y="0" width="448" height="112" rx="6" fill="#ffffff" stroke="#2e5aa8" stroke-width="1.2"/>
+    <text x="16" y="24" fill="#2e5aa8" font-size="11" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace">4. 三处缺失接口精确补齐</text>
+    <line x1="16" y1="34" x2="432" y2="34" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+    <text x="16" y="54" fill="#0f172a" font-size="11" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">• UITraitCollection.verticalBarEdge → class_addMethod 返回 0</text>
+    <text x="16" y="76" fill="#0f172a" font-size="11" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">• systemTraitsAffectingVerticalBarEdge → _swiftEmptyArrayStorage</text>
+    <text x="16" y="98" fill="#bf4520" font-size="11" font-weight="600" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">• LayoutRegion.bar(onEdge:extent:) → layoutRegionBar() 跳板</text>
+  </g>
+
+  <!-- Node 6: Top-Right Callout Box explaining ARM64 Naked Trampoline -->
+  <g transform="translate(520, 92)">
+    <rect x="0" y="0" width="448" height="172" rx="8" fill="#ffffff" stroke="#2e5aa8" stroke-width="1.2"/>
+    <rect x="16" y="14" width="144" height="18" rx="2" fill="rgba(46,90,168,0.10)" stroke="#2e5aa8" stroke-width="0.8"/>
+    <text x="88" y="26" fill="#2e5aa8" font-size="8" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">__ATTRIBUTE__((NAKED)) ASM</text>
+    <text x="172" y="27" fill="#0f172a" font-size="13" font-weight="700" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">ARM64 零栈帧尾跳转原理</text>
+    <line x1="16" y1="40" x2="432" y2="40" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+    <text x="16" y="60" fill="#334155" font-size="10" font-family="'Geist Mono', ui-monospace, monospace">adrp x16, _gSafeAreaRegion@PAGE</text>
+    <text x="16" y="78" fill="#334155" font-size="10" font-family="'Geist Mono', ui-monospace, monospace">ldr  x16, [x16, _gSafeAreaRegion@PAGEOFF]</text>
+    <text x="16" y="96" fill="#bf4520" font-size="10" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace">adrp x0,  _gNoAxis@PAGE        ; gNoAxis = 2 (nil)</text>
+    <text x="16" y="114" fill="#bf4520" font-size="10" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace">add  x0,  x0, _gNoAxis@PAGEOFF ; AdaptivityAxis?</text>
+    <text x="16" y="132" fill="#2e5aa8" font-size="10" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace">br   x16                       ; 尾跳 safeArea 区域</text>
+    <text x="16" y="156" fill="#5a6580" font-size="10" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">注：Swift 跨模块按地址传 AdaptivityAxis?，字节 2 代表 nil</text>
+  </g>
+
+  <!-- Legend Strip -->
+  <g transform="translate(84, 572)">
+    <line x1="0" y1="0" x2="884" y2="0" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+    <rect x="0" y="14" width="16" height="12" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1.2"/>
+    <text x="24" y="24" fill="#4f5d75" font-size="11" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">入口 / 标准步骤</text>
+
+    <polygon points="152,14 164,20 152,26 140,20" fill="#ffffff" stroke="#bf4520" stroke-width="1.2"/>
+    <text x="172" y="24" fill="#4f5d75" font-size="11" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">条件分支校验</text>
+
+    <rect x="280" y="14" width="14" height="12" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.4"/>
+    <text x="302" y="24" fill="#bf4520" font-size="11" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">核心：页表 CoW 改写</text>
+
+    <rect x="444" y="14" width="14" height="12" rx="2" fill="#ffffff" stroke="#2e5aa8" stroke-width="1.2"/>
+    <text x="466" y="24" fill="#2e5aa8" font-size="11" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">Swift ABI 裸汇编重定向</text>
+  </g>
+</svg>
