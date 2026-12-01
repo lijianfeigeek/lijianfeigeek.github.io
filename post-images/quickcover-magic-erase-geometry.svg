@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="560" viewBox="0 0 1040 560" role="img" aria-labelledby="qc-magic-title qc-magic-desc">
+  <title id="qc-magic-title">Magic Erase 零内读四向边界逆距离插值与抗渗色像素管线</title>
+  <desc id="qc-magic-desc">拆解 MaskRenderer.magicErase 如何跳过 1px 抗锯齿边缘、通过滑窗中值与角点线性外推剔除冒号渗色、执行四边平方反比插值并合成自然纹理噪点。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+    </marker>
+    <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+    </marker>
+    <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+    </marker>
+  </defs>
+
+  <rect width="1040" height="560" fill="#f8fafc"/>
+
+  <!-- Header -->
+  <g transform="translate(40, 24)">
+    <text x="0" y="12" fill="#5a6580" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.16em">PROCESS DISSECTION · MASKRENDERER.MAGICERASE</text>
+    <text x="0" y="38" fill="#0f172a" font-size="20" font-weight="700" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">魔术消除零字迹残留机制：外围 3 点中值采样、边缘去渗色与平方反比重建</text>
+  </g>
+
+  <!-- Orthogonal Connectors drawn before stage cards -->
+  <g>
+    <!-- Stage 1 to Stage 2 -->
+    <line x1="340" y1="268" x2="372" y2="268" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#arrow)"/>
+    <rect x="342" y="246" width="28" height="12" rx="2" fill="#f8fafc"/>
+    <text x="356" y="255" fill="#5a6580" font-size="7.5" font-weight="600" font-family="'Geist Mono', monospace" text-anchor="middle">EDGE</text>
+
+    <!-- Stage 2 to Stage 3 -->
+    <line x1="668" y1="268" x2="700" y2="268" stroke="#bf4520" stroke-width="1.5" marker-end="url(#arrow-accent)"/>
+    <rect x="668" y="246" width="32" height="12" rx="2" fill="#f8fafc"/>
+    <text x="684" y="255" fill="#bf4520" font-size="7.5" font-weight="600" font-family="'Geist Mono', monospace" text-anchor="middle">CLEAN</text>
+  </g>
+
+  <!-- Stage 1: Zero Inner Read & 3-Point Median Exterior Sampling -->
+  <g transform="translate(40, 96)">
+    <rect x="0" y="0" width="300" height="416" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+    <rect x="16" y="16" width="64" height="16" rx="2" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="0.8"/>
+    <text x="48" y="27" fill="#475569" font-size="8" font-weight="600" font-family="'Geist Mono', monospace" text-anchor="middle">STEP 01</text>
+    <text x="16" y="54" fill="#0f172a" font-size="14" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif">外部边缘退让采样</text>
+    <text x="16" y="72" fill="#64748b" font-size="10" font-family="'Geist Mono', monospace">robustEdgeSample(x, y, dx, dy)</text>
+
+    <!-- Visual schematic of the bounding rect and sampling offsets -->
+    <g transform="translate(24, 96)">
+      <!-- Exterior ring -->
+      <rect x="0" y="0" width="252" height="164" rx="4" fill="#f8fafc" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4,3"/>
+      <text x="126" y="18" fill="#2e5aa8" font-size="9" font-weight="600" font-family="'Geist Mono', monospace" text-anchor="middle">样本区: +2px, +3px, +4px 取 median3</text>
+
+      <!-- 1px anti-aliasing fringe -->
+      <rect x="24" y="30" width="204" height="104" rx="2" fill="#fef2f2" stroke="#fca5a5" stroke-width="1" stroke-dasharray="2,2"/>
+      <text x="126" y="44" fill="#b91c1c" font-size="8.5" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">跳过 1px 紧邻边缘（抗锯齿字迹溢出色带）</text>
+
+      <!-- Forbidden Inner Redacted Rect -->
+      <rect x="38" y="54" width="176" height="66" rx="4" fill="#ffffff" stroke="#bf4520" stroke-width="1.5"/>
+      <text x="126" y="82" fill="#bf4520" font-size="11" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">禁读区 (Masked Rect)</text>
+      <text x="126" y="102" fill="#64748b" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">绝不读取内部任何 1 个像素</text>
+
+      <!-- Four edge arrows pointing outward -->
+      <line x1="126" y1="54" x2="126" y2="24" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+      <line x1="126" y1="120" x2="126" y2="154" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+    </g>
+
+    <g transform="translate(16, 280)">
+      <rect x="0" y="0" width="268" height="116" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+      <text x="12" y="22" fill="#0f172a" font-size="11" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif">工程设计权衡</text>
+      <text x="12" y="42" fill="#475569" font-size="10.5" font-family="'Geist', 'Noto Sans SC', sans-serif">• 物理隔离：算法入口不接触原字迹像素，</text>
+      <text x="12" y="58" fill="#475569" font-size="10.5" font-family="'Geist', 'Noto Sans SC', sans-serif">  从信息论根源杜绝大字号亮度轮廓残留。</text>
+      <text x="12" y="78" fill="#475569" font-size="10.5" font-family="'Geist', 'Noto Sans SC', sans-serif">• 3 点中值滤波：沿外法线取 d=2,3,4 像素</text>
+      <text x="12" y="94" fill="#475569" font-size="10.5" font-family="'Geist', 'Noto Sans SC', sans-serif">  计算 median3(r,g,b)，剔除单点噪斑。</text>
+    </g>
+  </g>
+
+  <!-- Stage 2: Sliding Median & Corner Outlier Rejection (FOCAL) -->
+  <g transform="translate(372, 96)">
+    <rect x="0" y="0" width="296" height="416" rx="8" fill="#ffffff" stroke="#bf4520" stroke-width="1.5"/>
+    <rect x="16" y="16" width="64" height="16" rx="2" fill="#bf4520"/>
+    <text x="48" y="27" fill="#ffffff" font-size="8" font-weight="700" font-family="'Geist Mono', monospace" text-anchor="middle">STEP 02</text>
+    <text x="16" y="54" fill="#0f172a" font-size="14" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif">滑动中值与角点去渗色</text>
+    <text x="16" y="72" fill="#bf4520" font-size="10" font-weight="600" font-family="'Geist Mono', monospace">cleanEdge(_ edge, cornerStart, cornerEnd)</text>
+
+    <!-- Visual schematic of spike removal along edge -->
+    <g transform="translate(20, 96)">
+      <rect x="0" y="0" width="256" height="164" rx="6" fill="#fffaf8" stroke="#fed7aa" stroke-width="1"/>
+      <text x="12" y="20" fill="#0f172a" font-size="9.5" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif">情景：手机号左侧紧邻黑字冒号 “：”</text>
+
+      <!-- Baseline & Spike curve -->
+      <line x1="20" y1="86" x2="236" y2="66" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3,2"/>
+      <!-- Before spike (red) -->
+      <path d="M 20 86 L 90 80 L 106 34 L 118 34 L 130 76 L 236 66" fill="none" stroke="#e11d48" stroke-width="1.5"/>
+      <!-- Cleaned curve (emerald) -->
+      <path d="M 20 86 L 236 66" fill="none" stroke="#059669" stroke-width="2"/>
+
+      <text x="112" y="27" fill="#e11d48" font-size="8.5" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">前景字迹尖峰被剔除</text>
+      <text x="160" y="106" fill="#059669" font-size="9" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">保留线性梯度背景</text>
+
+      <!-- Formula pills -->
+      <rect x="12" y="120" width="232" height="32" rx="4" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+      <text x="128" y="135" fill="#334155" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">radius = min(8, max(3, count / 4))</text>
+      <text x="128" y="147" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">cornerDelta &lt; 75 &amp;&amp; diff &gt; 42 → 线性替换</text>
+    </g>
+
+    <g transform="translate(16, 280)">
+      <rect x="0" y="0" width="264" height="116" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+      <text x="12" y="22" fill="#0f172a" font-size="11" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif">为什么用滑窗中值而非均值？</text>
+      <text x="12" y="42" fill="#475569" font-size="10.5" font-family="'Geist', 'Noto Sans SC', sans-serif">• 均值会把“：”的黑像素拖成灰斑，抹除后</text>
+      <text x="12" y="58" fill="#475569" font-size="10.5" font-family="'Geist', 'Noto Sans SC', sans-serif">  边界留下一圈脏色晕。</text>
+      <text x="12" y="78" fill="#475569" font-size="10.5" font-family="'Geist', 'Noto Sans SC', sans-serif">• 滑窗中值可无损保留渐变卡片斜坡，同时</text>
+      <text x="12" y="94" fill="#475569" font-size="10.5" font-family="'Geist', 'Noto Sans SC', sans-serif">  配合角点插值过滤窄边异常墨迹。</text>
+    </g>
+  </g>
+
+  <!-- Stage 3: Inverse-Distance Squared Blending + Natural Grain -->
+  <g transform="translate(700, 96)">
+    <rect x="0" y="0" width="300" height="416" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+    <rect x="16" y="16" width="64" height="16" rx="2" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="0.8"/>
+    <text x="48" y="27" fill="#475569" font-size="8" font-weight="600" font-family="'Geist Mono', monospace" text-anchor="middle">STEP 03</text>
+    <text x="16" y="54" fill="#0f172a" font-size="14" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif">四向平方反比插值与质感</text>
+    <text x="16" y="72" fill="#64748b" font-size="10" font-family="'Geist Mono', monospace">1/d² Weighting + Grain Synthesis</text>
+
+    <!-- Visual schematic of 4-edge weights -->
+    <g transform="translate(24, 96)">
+      <rect x="0" y="0" width="252" height="164" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+      <text x="126" y="22" fill="#0f172a" font-size="10" font-weight="600" font-family="'Geist Mono', monospace" text-anchor="middle">wTop = 1/(j+1)²   wBot = 1/(H-j)²</text>
+      <text x="126" y="38" fill="#0f172a" font-size="10" font-weight="600" font-family="'Geist Mono', monospace" text-anchor="middle">wLeft = 1/(i+1)²  wRight = 1/(W-i)²</text>
+
+      <!-- Inner pixel (i, j) -->
+      <rect x="40" y="54" width="172" height="72" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1"/>
+      <circle cx="110" cy="88" r="5" fill="#bf4520"/>
+      <line x1="110" y1="54" x2="110" y2="83" stroke="#4f5d75" stroke-width="1" stroke-dasharray="2,2"/>
+      <line x1="110" y1="93" x2="110" y2="126" stroke="#4f5d75" stroke-width="1" stroke-dasharray="2,2"/>
+      <line x1="40" y1="88" x2="105" y2="88" stroke="#4f5d75" stroke-width="1" stroke-dasharray="2,2"/>
+      <line x1="115" y1="88" x2="212" y2="88" stroke="#4f5d75" stroke-width="1" stroke-dasharray="2,2"/>
+      <text x="150" y="82" fill="#0f172a" font-size="9" font-weight="600" font-family="'Geist Mono', monospace">(i, j)</text>
+
+      <text x="126" y="148" fill="#059669" font-size="9" font-weight="600" font-family="'Geist Mono', monospace" text-anchor="middle">avgStep &lt; 1.5 → 零噪点 | ≥1.5 → 合成胶片颗粒</text>
+    </g>
+
+    <g transform="translate(16, 280)">
+      <rect x="0" y="0" width="268" height="116" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+      <text x="12" y="22" fill="#0f172a" font-size="11" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif">场景自适应微纹理</text>
+      <text x="12" y="42" fill="#475569" font-size="10.5" font-family="'Geist', 'Noto Sans SC', sans-serif">• 纯色截图 / 聊天气泡：周边亮度梯度平缓，</text>
+      <text x="12" y="58" fill="#475569" font-size="10.5" font-family="'Geist', 'Noto Sans SC', sans-serif">  grainAmplitude 自动归零，边缘无缝隐身。</text>
+      <text x="12" y="78" fill="#475569" font-size="10.5" font-family="'Geist', 'Noto Sans SC', sans-serif">• 实拍证件 / 纸张阴影：按确定性哈希叠加</text>
+      <text x="12" y="94" fill="#475569" font-size="10.5" font-family="'Geist', 'Noto Sans SC', sans-serif">  ≤4.5 灰度噪点，消除“塑料补丁感”。</text>
+    </g>
+  </g>
+</svg>
