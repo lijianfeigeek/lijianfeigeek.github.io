@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
-<link rel="shortcut icon" href="https://lijianfei.com/favicon.ico?v=1796437351755">
+<link rel="shortcut icon" href="https://lijianfei.com/favicon.ico?v=1796453289755">
 <link href="https://cdn.jsdelivr.net/npm/remixicon@2.3.0/fonts/remixicon.css" rel="stylesheet">
 <link rel="stylesheet" href="https://lijianfei.com/styles/main.css">
 <link rel="stylesheet" href="/search.css?v=b061d2c6">
@@ -408,7 +408,7 @@
       <div class="main-content">
         <div class="site-header">
   <a href="https://lijianfei.com">
-  <img class="avatar" src="https://lijianfei.com/images/avatar.png?v=1796437351755" alt="">
+  <img class="avatar" src="https://lijianfei.com/images/avatar.png?v=1796453289755" alt="">
   </a>
   <h1 class="site-title">
     lijianfei.com
@@ -836,7 +836,7 @@
                 2026-12-05
               </span>
               <span>
-                22 min read
+                24 min read
               </span>
               
                 <a href="https://lijianfei.com/tag/ios/" class="post-tag">
@@ -1005,7 +1005,42 @@ c.fillRect(W - 1, H - 1, 1, 1); // 每一帧制造微小像素变化，维持 iO
 <li><strong>App 包体下载阶段</strong>：允许用户先挂着能通 GitHub 的代理把目标 IPA 拉到本地缓存，再弹窗提示切换回 <code>LocalDevVPN</code> 执行本地安装；</li>
 <li><strong>网络环境强校验</strong>：在 <code>a-Shell</code> 里通过 <code>ifconfig</code> 实时检测 Wi-Fi 状态——因为在纯粹的蜂窝移动网络下，即便 <code>LocalDevVPN</code> 连上了，<code>remotepairingd</code> 依然会直接拒绝一切本机服务连接（<code>minis/</code> 曾做过切飞行模式过桥的 beta 方案，但稳定性远不如 Wi-Fi）。</li>
 </ul>
-<h3 id="3-本地回环-web-ui-的纵深防御">3. 本地回环 Web UI 的纵深防御</h3>
+<h3 id="3-开启-localdevvpn-后-隧道会进入系统的-__scoped__-与风控视野吗">3. 开启 LocalDevVPN 后，隧道会进入系统的 <code>__SCOPED__</code> 与风控视野吗？</h3>
+<p>很多关注客户端安全与风控对抗的读者会追问一个底层问题：<strong>打开 <code>LocalDevVPN</code> 后，这条仅用于本机 <code>10.7.0.1</code> 回环的隧道，会不会像普通代理 VPN 一样写进系统的 <code>__SCOPED__</code> 字典，从而触发其他 App 的 VPN 检测？</strong></p>
+<p>我在结合 <code>siboot</code> 源码（<code>ashell/siboot/pairing/netinfo.py</code> 第 101–125 行）和 iOS <code>NetworkExtension</code> 系统行为拆解后，把这个问题分成“代理作用域（<code>__SCOPED__</code>）”与“路由作用域（Routing Scope）”两个层面来看：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">检测 / 系统维度</th>
+<th style="text-align:left">开启 LocalDevVPN 后的表现</th>
+<th style="text-align:left">技术原理解析</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong><code>ifconfig</code> / <code>getifaddrs()</code></strong></td>
+<td style="text-align:left"><strong>100% 出现新增 <code>utunX</code> 接口</strong></td>
+<td style="text-align:left"><code>siboot</code> 自身正是通过 <code>ifconfig</code> 检索前缀为 <code>utun</code> / <code>ipsec</code> 且地址或对端为 <code>10.7.x.x</code> 的网卡确认隧道在线</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>NWPathMonitor</code> 与状态栏</strong></td>
+<td style="text-align:left"><strong>系统可见个人 VPN 激活</strong></td>
+<td style="text-align:left">占用系统唯一的 <code>NEPacketTunnelProvider</code> 槽位，状态栏显示 VPN 图标，路径监控可感知 <code>.other</code> 隧道接口</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>CFNetworkCopySystemProxySettings()[&quot;__SCOPED__&quot;]</code></strong></td>
+<td style="text-align:left"><strong>视 <code>NEPacketTunnelNetworkSettings</code> 配置而定</strong></td>
+<td style="text-align:left"><code>__SCOPED__</code> 反映 <code>SCDynamicStore</code> 按接口维护的代理/作用域映射；是否注册为代理作用域条目，取决于隧道是否配置了 <code>proxySettings</code> / <code>DNSSettings</code> 或触发系统接口级作用域注册（我未直接审计 <code>LocalDevVPN</code> 本体源码，具体以实机版本为准）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>系统全局路由作用域（Routing Scope）</strong></td>
+<td style="text-align:left"><strong>不接管公网流量</strong></td>
+<td style="text-align:left"><code>NEIPv4Settings.includedRoutes</code> 仅收窄在 <code>10.7.0.1</code> 窄路由（不设 <code>0.0.0.0/0</code> 默认路由），公网请求仍直走 <code>en0</code> 或 <code>pdp_ip0</code></td>
+</tr>
+</tbody>
+</table>
+<p>换句话说，对正常上网流量而言，<code>LocalDevVPN</code> 的<strong>路由作用域是高度收敛的</strong>，它既不劫持你的公网访问，也不经手任何远程代理节点；但对第三方 App 的<strong>客户端风控</strong>而言，只要它开启着，底层网络接口表里的 <code>utunX</code>（<code>10.7.0.x</code>）与系统 VPN 状态就是真实存在的——如果风控 SDK 不只检查 <code>__SCOPED__</code> 字典，同时扫描 <code>getifaddrs()</code> 中除系统内置 <code>utun0</code> 之外的虚拟隧道接口或 <code>NWPathMonitor</code> 状态，依然会判定设备当前处于 VPN 开启状态。</p>
+<h3 id="4-本地回环-web-ui-的纵深防御">4. 本地回环 Web UI 的纵深防御</h3>
 <p>为了避免复杂的终端字符输入，<code>siboot</code> 启动后会通过 <code>a-Shell</code> 的 <code>internalbrowser</code> 打开本地 <code>127.0.0.1</code> 随机端口提供的交互页面。哪怕这个服务只跑在手机本机回环上，作者依然在 <code>web.py</code> 里拉满了安全防护：</p>
 <table>
 <thead>
@@ -1099,7 +1134,8 @@ done
 <li class="toc-level-2"><a href="#四-踩坑实录-苹果服务端风控-移动网络限制与本地网页安全边界">四、踩坑实录：苹果服务端风控、移动网络限制与本地网页安全边界</a></li>
 <li class="toc-level-3"><a href="#1-苹果在-2026-11-20-引爆的-http-503-封杀潮">1. 苹果在 2026-11-20 引爆的 HTTP 503 封杀潮</a></li>
 <li class="toc-level-3"><a href="#2-蜂窝数据-vs-wi-fi-的硬性分水岭与单-vpn-槽位突围">2. 蜂窝数据 vs Wi-Fi 的硬性分水岭与单 VPN 槽位突围</a></li>
-<li class="toc-level-3"><a href="#3-本地回环-web-ui-的纵深防御">3. 本地回环 Web UI 的纵深防御</a></li>
+<li class="toc-level-3"><a href="#3-开启-localdevvpn-后-隧道会进入系统的-__scoped__-与风控视野吗">3. 开启 LocalDevVPN 后，隧道会进入系统的 __SCOPED__ 与风控视野吗？</a></li>
+<li class="toc-level-3"><a href="#4-本地回环-web-ui-的纵深防御">4. 本地回环 Web UI 的纵深防御</a></li>
 <li class="toc-level-2"><a href="#五-本地实操与验证-121-项测试结果与捷径自动续签配置">五、本地实操与验证：121 项测试结果与捷径自动续签配置</a></li>
 <li class="toc-level-2"><a href="#原文链接与参考资料">原文链接与参考资料</a></li>
 </ul>
