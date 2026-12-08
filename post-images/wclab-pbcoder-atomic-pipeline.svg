@@ -1,0 +1,214 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="584" viewBox="0 0 1040 584" role="img" aria-labelledby="wclab-pbcoder-title wclab-pbcoder-desc">
+  <title id="wclab-pbcoder-title">WCLabExptEngine 零依赖 PBCoder 解析、原地补丁与防覆盖锁定数据流</title>
+  <desc id="wclab-pbcoder-desc">展示 WCLab 如何解析微信 exptappkey.cache 与 exptappitem.cache 双表、保存原始字节快照、通过复用真实条目或分配合成 ID 写入字段，并借助先 item 后 key 原子落盘与 UF_IMMUTABLE 锁防止微信写回覆盖。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+    </marker>
+    <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+    </marker>
+    <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+    </marker>
+  </defs>
+
+  <rect width="1040" height="584" fill="#f8fafc"/>
+
+  <!-- Header -->
+  <g transform="translate(40, 24)">
+    <text x="0" y="12" fill="#5a6580" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.16em">DATA FLOW · ZERO-DEPENDENCY PBCODER &amp; ATOMIC CACHE PIPELINE</text>
+    <text x="0" y="38" fill="#0f172a" font-size="20" font-weight="700" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">PBCoder 字节级篡改流：从双表解码、借壳注入到 UF_IMMUTABLE 锁定</text>
+  </g>
+
+  <!-- Data Flow Grid -->
+  <g transform="translate(32, 88)">
+    <!-- Step Header Pills (5 columns: x = 112 + j * 172, center = 112 + j*172 + 86) -->
+    <g transform="translate(116, 0)">
+      <rect x="68" y="4" width="36" height="16" rx="8" fill="rgba(45,49,66,0.10)"/>
+      <text x="86" y="15" fill="#0f172a" font-size="8" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">01</text>
+      <text x="86" y="32" fill="#4f5d75" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">DECODE</text>
+    </g>
+    <g transform="translate(288, 0)">
+      <rect x="68" y="4" width="36" height="16" rx="8" fill="rgba(45,49,66,0.10)"/>
+      <text x="86" y="15" fill="#0f172a" font-size="8" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">02</text>
+      <text x="86" y="32" fill="#4f5d75" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">SNAPSHOT</text>
+    </g>
+    <g transform="translate(460, 0)">
+      <rect x="68" y="4" width="36" height="16" rx="8" fill="rgba(191,69,32,0.16)"/>
+      <text x="86" y="15" fill="#bf4520" font-size="8" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">03</text>
+      <text x="86" y="32" fill="#bf4520" font-size="9" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PATCH</text>
+    </g>
+    <g transform="translate(632, 0)">
+      <rect x="68" y="4" width="36" height="16" rx="8" fill="rgba(45,49,66,0.10)"/>
+      <text x="86" y="15" fill="#0f172a" font-size="8" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">04</text>
+      <text x="86" y="32" fill="#4f5d75" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">COMMIT</text>
+    </g>
+    <g transform="translate(804, 0)">
+      <rect x="68" y="4" width="36" height="16" rx="8" fill="rgba(46,90,168,0.14)"/>
+      <text x="86" y="15" fill="#2e5aa8" font-size="8" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">05</text>
+      <text x="86" y="32" fill="#2e5aa8" font-size="9" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FREEZE</text>
+    </g>
+
+    <!-- Horizontal Lanes -->
+    <!-- Lane 1: Memory / PBCoder Engine -->
+    <rect x="0" y="44" width="976" height="184" rx="8" fill="#ffffff" stroke="rgba(45,49,66,0.14)" stroke-width="1"/>
+    <line x1="116" y1="44" x2="116" y2="228" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+    <text x="58" y="128" fill="#4f5d75" font-size="8.5" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.10em">ENGINE</text>
+    <text x="58" y="148" fill="#0f172a" font-size="12" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">PBCoder 内存态</text>
+
+    <!-- Lane 2: Disk & Kernel Guard -->
+    <rect x="0" y="244" width="976" height="184" rx="8" fill="#ffffff" stroke="rgba(45,49,66,0.14)" stroke-width="1"/>
+    <line x1="116" y1="244" x2="116" y2="428" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+    <text x="58" y="328" fill="#2e5aa8" font-size="8.5" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.10em">PERSIST</text>
+    <text x="58" y="348" fill="#0f172a" font-size="12" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">落盘与内核锁</text>
+
+    <!-- Connectors drawn BEFORE nodes -->
+    <!-- Step 01 Disk -> Step 01 Engine (read key/item) -->
+    <line x1="202" y1="288" x2="202" y2="180" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+    <rect x="166" y="228" width="72" height="14" rx="2" fill="#f8fafc"/>
+    <text x="202" y="238" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">RAW BYTES</text>
+
+    <!-- Step 01 Engine -> Step 02 Engine -->
+    <line x1="274" y1="120" x2="302" y2="120" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+    <!-- Step 02 Engine -> Step 02 Disk (persist original snapshot) -->
+    <line x1="374" y1="180" x2="374" y2="288" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+    <rect x="332" y="228" width="84" height="14" rx="2" fill="#f8fafc"/>
+    <text x="374" y="238" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">SAVE ORIG</text>
+
+    <!-- Step 02 Engine -> Step 03 Engine (Focal Patch) -->
+    <line x1="446" y1="120" x2="474" y2="120" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+
+    <!-- Step 03 Engine -> Step 04 Engine (encode container) -->
+    <line x1="618" y1="120" x2="646" y2="120" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+    <!-- Step 04 Engine -> Step 04 Disk (atomic pair) -->
+    <line x1="718" y1="180" x2="718" y2="288" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+    <rect x="676" y="228" width="84" height="14" rx="2" fill="#f8fafc"/>
+    <text x="718" y="238" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ITEM → KEY</text>
+
+    <!-- Step 04 Disk -> Step 05 Disk (chflags UF_IMMUTABLE) -->
+    <line x1="790" y1="348" x2="818" y2="348" stroke="#2e5aa8" stroke-width="1.4" marker-end="url(#arrow-link)"/>
+
+    <!-- Step 05 Disk -> Step 05 Engine (WeChat cold launch check) -->
+    <line x1="890" y1="288" x2="890" y2="180" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-link)"/>
+    <rect x="846" y="228" width="88" height="14" rx="2" fill="#f8fafc"/>
+    <text x="890" y="238" fill="#2e5aa8" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">VERIFY / UNLOCK</text>
+
+    <!-- NODES: Step 01 -->
+    <g transform="translate(130, 60)">
+      <rect x="0" y="0" width="144" height="120" rx="6" fill="#ffffff" stroke="#4f5d75" stroke-width="1.1"/>
+      <rect x="8" y="8" width="44" height="14" rx="2" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="30" y="18" fill="#4f5d75" font-size="7" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PARSE</text>
+      <text x="72" y="44" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">双变体容器解码</text>
+      <text x="72" y="64" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Varint 头 + Bare 对</text>
+      <text x="72" y="82" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">key → exptId O(1)</text>
+      <rect x="8" y="98" width="28" height="14" rx="2" fill="#ececec"/>
+      <text x="22" y="108" fill="#4f5d75" font-size="7" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PB</text>
+    </g>
+
+    <g transform="translate(130, 288)">
+      <rect x="0" y="0" width="144" height="120" rx="6" fill="#ffffff" stroke="#4f5d75" stroke-width="1.1"/>
+      <rect x="8" y="8" width="50" height="14" rx="2" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="33" y="18" fill="#4f5d75" font-size="7" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">MMEXPT</text>
+      <text x="72" y="44" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">微信原始缓存双表</text>
+      <text x="72" y="64" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">exptappkey.cache</text>
+      <text x="72" y="82" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">exptappitem.cache</text>
+      <text x="72" y="104" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">openat(O_NOFOLLOW)</text>
+    </g>
+
+    <!-- NODES: Step 02 -->
+    <g transform="translate(302, 60)">
+      <rect x="0" y="0" width="144" height="120" rx="6" fill="#ffffff" stroke="#4f5d75" stroke-width="1.1"/>
+      <rect x="8" y="8" width="52" height="14" rx="2" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="34" y="18" fill="#4f5d75" font-size="7" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">SNAPSHOT</text>
+      <text x="72" y="44" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">原始字节级快照</text>
+      <text x="72" y="64" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">existed + exptId</text>
+      <text x="72" y="82" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">itemBytesBase64</text>
+      <text x="72" y="104" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">关闭开关精确回退</text>
+    </g>
+
+    <g transform="translate(302, 288)">
+      <rect x="0" y="0" width="144" height="120" rx="6" fill="#ffffff" stroke="#4f5d75" stroke-width="1.1"/>
+      <rect x="8" y="8" width="56" height="14" rx="2" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="36" y="18" fill="#4f5d75" font-size="7" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">DEFAULTS</text>
+      <text x="72" y="44" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">稳定路径主键存储</text>
+      <text x="72" y="64" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">wclab.orig.&lt;dir&gt;|&lt;k&gt;</text>
+      <text x="72" y="82" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">弃用随机 hashValue</text>
+      <text x="72" y="104" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Backups/ (最多 15 份)</text>
+    </g>
+
+    <!-- NODES: Step 03 (Focal Patch) -->
+    <g transform="translate(474, 60)">
+      <rect x="0" y="0" width="144" height="120" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.5"/>
+      <rect x="8" y="8" width="60" height="14" rx="2" fill="#ffffff" stroke="#bf4520" stroke-width="0.8"/>
+      <text x="38" y="18" fill="#bf4520" font-size="7" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">IN-PLACE</text>
+      <text x="72" y="42" fill="#0f172a" font-size="12" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">借壳注入 / 合成 ID</text>
+      <text x="72" y="62" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">单键复用有效 donorId</text>
+      <text x="72" y="80" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">批量分配 0x7F000001+</text>
+      <text x="72" y="100" fill="#0f172a" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">清零 field 4/5 过期时间</text>
+    </g>
+
+    <!-- NODES: Step 04 -->
+    <g transform="translate(646, 60)">
+      <rect x="0" y="0" width="144" height="120" rx="6" fill="#ffffff" stroke="#4f5d75" stroke-width="1.1"/>
+      <rect x="8" y="8" width="52" height="14" rx="2" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="34" y="18" fill="#4f5d75" font-size="7" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">REBUILD</text>
+      <text x="72" y="44" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">保兄弟键重编码</text>
+      <text x="72" y="64" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">仅改 field 6 exptArgs</text>
+      <text x="72" y="82" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">保留其余字段与参数</text>
+      <text x="72" y="104" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">解析异常整批拒写</text>
+    </g>
+
+    <g transform="translate(646, 288)">
+      <rect x="0" y="0" width="144" height="120" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1.2"/>
+      <rect x="8" y="8" width="52" height="14" rx="2" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="0.8"/>
+      <text x="34" y="18" fill="#0f172a" font-size="7" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ATOMIC</text>
+      <text x="72" y="44" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">先写表后回读校验</text>
+      <text x="72" y="64" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">先 item 后 key 防悬空</text>
+      <text x="72" y="82" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">fsync + 字节全等核对</text>
+      <text x="72" y="104" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">失败自动双表回滚</text>
+    </g>
+
+    <!-- NODES: Step 05 -->
+    <g transform="translate(818, 60)">
+      <rect x="0" y="0" width="144" height="120" rx="6" fill="#ffffff" stroke="#2e5aa8" stroke-width="1.3"/>
+      <rect x="8" y="8" width="50" height="14" rx="2" fill="rgba(46,90,168,0.10)" stroke="#2e5aa8" stroke-width="0.8"/>
+      <text x="33" y="18" fill="#2e5aa8" font-size="7" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">VERIFY</text>
+      <text x="72" y="44" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">微信冷启动校验</text>
+      <text x="72" y="64" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">sysctl 探测进程存活</text>
+      <text x="72" y="82" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">isReady 有效期校验</text>
+      <text x="72" y="104" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">生效后可手动解锁同步</text>
+    </g>
+
+    <g transform="translate(818, 288)">
+      <rect x="0" y="0" width="144" height="120" rx="6" fill="rgba(46,90,168,0.06)" stroke="#2e5aa8" stroke-width="1.4"/>
+      <rect x="8" y="8" width="76" height="14" rx="2" fill="#ffffff" stroke="#2e5aa8" stroke-width="0.8"/>
+      <text x="46" y="18" fill="#2e5aa8" font-size="7" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">BSD IMMUTABLE</text>
+      <text x="72" y="44" fill="#0f172a" font-size="12" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">内核只读防覆盖锁</text>
+      <text x="72" y="64" fill="#2e5aa8" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">chflags(UF_IMMUTABLE)</text>
+      <text x="72" y="82" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">阻断微信启动内存回写</text>
+      <text x="72" y="104" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">下次写入前自动解/重锁</text>
+    </g>
+  </g>
+
+  <!-- Legend Strip -->
+  <g transform="translate(32, 544)">
+    <line x1="0" y1="0" x2="976" y2="0" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+    <rect x="0" y="12" width="12" height="12" rx="2" fill="#ffffff" stroke="#4f5d75" stroke-width="1.1"/>
+    <text x="18" y="22" fill="#4f5d75" font-size="11" font-family="'Geist', 'Noto Sans SC', sans-serif">标准编解码与落盘步骤</text>
+
+    <rect x="172" y="12" width="12" height="12" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.5"/>
+    <text x="190" y="22" fill="#bf4520" font-size="11" font-family="'Geist', 'Noto Sans SC', sans-serif">借壳注入 / 合成 ID 核心补丁</text>
+
+    <rect x="372" y="12" width="12" height="12" rx="2" fill="rgba(46,90,168,0.06)" stroke="#2e5aa8" stroke-width="1.4"/>
+    <text x="390" y="22" fill="#2e5aa8" font-size="11" font-family="'Geist', 'Noto Sans SC', sans-serif">BSD UF_IMMUTABLE 锁机制</text>
+  </g>
+
+  <!-- Brand Watermark -->
+  <g transform="translate(870.0, 548.0)" opacity="0.88">
+    <rect x="0" y="0" width="146" height="22" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9"/>
+    <text x="73" y="14.5" fill="#475569" font-size="9.5" font-family="var(--font-mono, ui-monospace, Menlo, monospace)" font-weight="500" text-anchor="middle">https://lijianfei.com</text>
+  </g>
+</svg>
