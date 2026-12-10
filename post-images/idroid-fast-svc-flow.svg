@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="580" viewBox="0 0 1040 580" role="img" aria-labelledby="idroid-fastsvc-title idroid-fastsvc-desc">
+  <title id="idroid-fastsvc-title">iDroid 双轨系统调用拦截与 ARM64 双世界寄存器切换泳道图</title>
+  <desc id="idroid-fastsvc-desc">对比 >99% 命中的 userspace fast-svc 跳板路径与 seccomp/SIGSYS 兜底路径，展示 x18、TPIDR_EL0 与 32 个向量寄存器在 iOS Guest 与 Android Host 间的切换细节。</desc>
+  <defs>
+    <marker id="arr-muted" markerWidth="7" markerHeight="6" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#4f5d75"/>
+    </marker>
+    <marker id="arr-accent" markerWidth="7" markerHeight="6" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#bf4520"/>
+    </marker>
+    <marker id="arr-link" markerWidth="7" markerHeight="6" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#0284c7"/>
+    </marker>
+  </defs>
+
+  <rect width="1040" height="580" fill="#f8fafc"/>
+
+  <!-- Header -->
+  <g transform="translate(36, 24)">
+    <text x="0" y="12" fill="#5a6580" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.16em">SWIMLANE · FAST-SVC TRAMPOLINE VS SECCOMP/SIGSYS &amp; WORLD SWITCH</text>
+    <text x="0" y="38" fill="#0f172a" font-size="20" font-weight="700" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">绕过 SIGSYS 内核往返：fast-svc 用户态跳板与 x18/TPIDR_EL0 双世界切换</text>
+  </g>
+
+  <!-- Swimlane Grid Background -->
+  <g transform="translate(36, 84)">
+    <!-- Lane 0: iOS Guest World -->
+    <rect x="0" y="0" width="968" height="132" fill="#ffffff" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+    <rect x="0" y="0" width="160" height="132" fill="#f1f5f9" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+    <!-- Lane 1: Fast-SVC Trampoline (Focal) -->
+    <rect x="0" y="132" width="968" height="148" fill="rgba(191,69,32,0.03)" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+    <rect x="0" y="132" width="160" height="148" fill="rgba(191,69,32,0.08)" stroke="rgba(191,69,32,0.25)" stroke-width="1"/>
+    <!-- Lane 2: Host / Linux Kernel -->
+    <rect x="0" y="280" width="968" height="136" fill="#ffffff" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+    <rect x="0" y="280" width="160" height="136" fill="#f1f5f9" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+
+    <!-- Lane Labels (each in own group or unique coords) -->
+    <text x="80" y="48" fill="#0f172a" font-size="11" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">IOS GUEST</text>
+    <text x="80" y="68" fill="#4f5d75" font-size="12" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">访客代码态</text>
+    <text x="80" y="88" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">x18 = Guest TSD</text>
+    <text x="80" y="102" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">TPIDR_EL0 = th</text>
+
+    <text x="80" y="186" fill="#bf4520" font-size="11" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">TRAMPOLINE</text>
+    <text x="80" y="206" fill="#bf4520" font-size="12" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">用户态跳板</text>
+    <text x="80" y="226" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">&gt;99% svc 直通</text>
+    <text x="80" y="240" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">0 内核态信号往返</text>
+
+    <text x="80" y="330" fill="#0284c7" font-size="11" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">HOST / LINUX</text>
+    <text x="80" y="350" fill="#0f172a" font-size="12" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">宿主内核分发</text>
+    <text x="80" y="370" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">x18 = Android SCS</text>
+    <text x="80" y="384" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">TPIDR_EL0 = Bionic</text>
+  </g>
+
+  <!-- Connectors Drawn BEFORE Boxes -->
+  <g transform="translate(36, 84)">
+    <!-- Step 1 -> Step 2 (Fast Path: b thunk_i) -->
+    <path d="M 272 100 L 272 156" fill="none" stroke="#bf4520" stroke-width="1.5" marker-end="url(#arr-accent)"/>
+    <!-- Step 2 -> Step 3 (Per-site -> Shared Dispatcher) -->
+    <path d="M 364 204 L 408 204" fill="none" stroke="#bf4520" stroke-width="1.5" marker-end="url(#arr-accent)"/>
+    <!-- Step 3 -> Step 4 (Shared Dispatcher -> idroid_fast_svc_entry) -->
+    <path d="M 588 204 L 628 204" fill="none" stroke="#bf4520" stroke-width="1.5" marker-end="url(#arr-accent)"/>
+    <!-- Step 4 -> Step 5 (Switch to Host Stack -> trap::dispatch) -->
+    <path d="M 732 252 L 732 308" fill="none" stroke="#bf4520" stroke-width="1.5" marker-end="url(#arr-accent)"/>
+    <!-- Step 5 -> Step 6 (Return to Guest) -->
+    <path d="M 836 352 L 884 352 Q 892 352 892 344 L 892 108" fill="none" stroke="#0284c7" stroke-width="1.4" marker-end="url(#arr-link)"/>
+    <!-- Fallback Path: Step 1 -> Seccomp SIGSYS -> Step 5 -->
+    <path d="M 212 100 L 212 344 Q 212 352 220 352 L 320 352" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arr-muted)"/>
+    <path d="M 520 352 L 628 352" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arr-muted)"/>
+
+    <!-- Arrow Label Masks (opaque paper rects, 6-10px clear of stroke) -->
+    <rect x="280" y="114" width="128" height="18" rx="3" fill="#ffffff" stroke="rgba(191,69,32,0.25)" stroke-width="0.8"/>
+    <text x="344" y="126" fill="#bf4520" font-size="9" font-weight="700" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">b thunk_i (±120MiB)</text>
+
+    <rect x="218" y="294" width="116" height="18" rx="3" fill="#ffffff" stroke="rgba(79,93,117,0.25)" stroke-width="0.8"/>
+    <text x="276" y="306" fill="#4f5d75" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">未补丁 svc / 异常</text>
+
+    <rect x="760" y="220" width="124" height="18" rx="3" fill="#ffffff" stroke="rgba(2,132,199,0.25)" stroke-width="0.8"/>
+    <text x="822" y="232" fill="#0284c7" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">恢复 q0..q31 &amp; br x17</text>
+  </g>
+
+  <!-- Process Boxes (Each in its own <g transform="translate(x, y)">) -->
+  <g transform="translate(36, 84)">
+    <!-- Box 1: Guest Syscall Site (Lane 0) -->
+    <g transform="translate(184, 16)">
+      <rect x="0" y="0" width="184" height="84" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1.1"/>
+      <text x="12" y="22" fill="#0f172a" font-size="12" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif">01 · Guest 触发系统调用</text>
+      <text x="12" y="42" fill="#334155" font-size="10" font-family="'Geist Mono', ui-monospace, monospace">libsystem_kernel / dyld</text>
+      <text x="12" y="58" fill="#5a6580" font-size="9.5" font-family="'Geist', 'Noto Sans SC', sans-serif">loader 加载期将 svc #0x80</text>
+      <text x="12" y="72" fill="#5a6580" font-size="9.5" font-family="'Geist', 'Noto Sans SC', sans-serif">重写为直跳支路 b thunk_i</text>
+    </g>
+
+    <!-- Box 6: Guest Resumes Execution (Lane 0) -->
+    <g transform="translate(800, 16)">
+      <rect x="0" y="0" width="152" height="84" rx="6" fill="#f0f9ff" stroke="#0284c7" stroke-width="1.1"/>
+      <text x="12" y="22" fill="#0284c7" font-size="12" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif">06 · 返回访客态</text>
+      <text x="12" y="42" fill="#0f172a" font-size="10" font-family="'Geist Mono', ui-monospace, monospace">TPIDR_EL0 = th</text>
+      <text x="12" y="58" fill="#334155" font-size="9.5" font-family="'Geist', 'Noto Sans SC', sans-serif">x0/x1 返回值 + NZCV 进位</text>
+      <text x="12" y="72" fill="#334155" font-size="9.5" font-family="'Geist', 'Noto Sans SC', sans-serif">br x17 跳回 site + 4</text>
+    </g>
+
+    <!-- Box 2: Per-Site Thunk (Lane 1) -->
+    <g transform="translate(184, 156)">
+      <rect x="0" y="0" width="180" height="96" rx="6" fill="#ffffff" stroke="#bf4520" stroke-width="1.2"/>
+      <text x="12" y="22" fill="#bf4520" font-size="12" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif">02 · Per-Site 16B Thunk</text>
+      <text x="12" y="42" fill="#0f172a" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">mrs x17, tpidr_el0</text>
+      <text x="12" y="57" fill="#0f172a" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">str x16, [x17, #72]</text>
+      <text x="12" y="72" fill="#0f172a" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">movz x16, #site_idx</text>
+      <text x="12" y="87" fill="#5a6580" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">b shared_dispatcher</text>
+    </g>
+
+    <!-- Box 3: Shared 6-Insn Dispatcher (Lane 1) -->
+    <g transform="translate(408, 156)">
+      <rect x="0" y="0" width="180" height="96" rx="6" fill="#ffffff" stroke="#bf4520" stroke-width="1.2"/>
+      <text x="12" y="22" fill="#bf4520" font-size="12" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif">03 · 共享 6 指令分发器</text>
+      <text x="12" y="42" fill="#334155" font-size="10" font-family="'Geist', 'Noto Sans SC', sans-serif">暂存 x15，按 site_idx 查表</text>
+      <text x="12" y="58" fill="#0f172a" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">pc_table[i] -&gt; fast_uc.pc</text>
+      <text x="12" y="76" fill="#5a6580" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">br idroid_fast_svc_entry</text>
+    </g>
+
+    <!-- Box 4: entry.S World Switch (Lane 1 Focal) -->
+    <g transform="translate(628, 156)">
+      <rect x="0" y="0" width="212" height="96" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.5"/>
+      <text x="12" y="22" fill="#bf4520" font-size="12" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif">04 · entry.S 寄存器世界切换</text>
+      <text x="12" y="42" fill="#0f172a" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">保存 x0..x30, sp, nzcv, q0..31</text>
+      <text x="12" y="58" fill="#334155" font-size="10" font-family="'Geist', 'Noto Sans SC', sans-serif">切 sp -&gt; 256KiB 对齐宿主栈</text>
+      <text x="12" y="76" fill="#bf4520" font-size="9.5" font-weight="600" font-family="'Geist Mono', ui-monospace, monospace">恢复 Host x18(SCS) &amp; TPIDR</text>
+    </g>
+
+    <!-- Box Fallback: Seccomp cBPF -> SIGSYS (Lane 2) -->
+    <g transform="translate(320, 308)">
+      <rect x="0" y="0" width="200" height="88" rx="6" fill="#f8fafc" stroke="#4f5d75" stroke-width="1.1" stroke-dasharray="4,3"/>
+      <text x="12" y="22" fill="#4f5d75" font-size="12" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif">兜底 · Seccomp SIGSYS</text>
+      <text x="12" y="42" fill="#334155" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">pc in [4GiB, 64GiB) -&gt; TRAP</text>
+      <text x="12" y="58" fill="#5a6580" font-size="9.5" font-family="'Geist', 'Noto Sans SC', sans-serif">SIGSYS / SIGILL(sysreg)</text>
+      <text x="12" y="74" fill="#5a6580" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">idroid_signal_entry (SA_ONSTACK)</text>
+    </g>
+
+    <!-- Box 5: ikernel trap::dispatch (Lane 2) -->
+    <g transform="translate(628, 308)">
+      <rect x="0" y="0" width="212" height="88" rx="6" fill="#ffffff" stroke="#0284c7" stroke-width="1.2"/>
+      <text x="12" y="22" fill="#0284c7" font-size="12" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif">05 · ikernel trap::dispatch</text>
+      <text x="12" y="42" fill="#334155" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">x16 &lt; 0: Mach Trap / IPC</text>
+      <text x="12" y="58" fill="#334155" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">x16 &gt;= 0: BSD Syscall (0=indirect)</text>
+      <text x="12" y="74" fill="#5a6580" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">x16 == 0x80000000: cthread TSD</text>
+    </g>
+  </g>
+
+  <!-- Legend Strip -->
+  <g transform="translate(36, 524)">
+    <line x1="0" y1="0" x2="968" y2="0" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+    <line x1="0" y1="22" x2="28" y2="22" stroke="#bf4520" stroke-width="1.6" marker-end="url(#arr-accent)"/>
+    <text x="36" y="26" fill="#bf4520" font-size="12" font-family="'Geist', 'Noto Sans SC', sans-serif">fast-svc 零信号直通路径（&gt;99% 系统调用）</text>
+
+    <line x1="340" y1="22" x2="368" y2="22" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-muted)"/>
+    <text x="376" y="26" fill="#4f5d75" font-size="12" font-family="'Geist', 'Noto Sans SC', sans-serif">Seccomp / SIGILL 兜底陷阱路径</text>
+
+    <line x1="600" y1="22" x2="628" y2="22" stroke="#0284c7" stroke-width="1.4" marker-end="url(#arr-link)"/>
+    <text x="636" y="26" fill="#0284c7" font-size="12" font-family="'Geist', 'Noto Sans SC', sans-serif">宿主返回访客态续跑</text>
+  </g>
+
+  <!-- Brand Watermark -->
+  <g transform="translate(870.0, 544.0)" opacity="0.88">
+    <rect x="0" y="0" width="146" height="22" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9"/>
+    <text x="73" y="14.5" fill="#475569" font-size="9.5" font-family="var(--font-mono, ui-monospace, Menlo, monospace)" font-weight="500" text-anchor="middle">https://lijianfei.com</text>
+  </g>
+</svg>
