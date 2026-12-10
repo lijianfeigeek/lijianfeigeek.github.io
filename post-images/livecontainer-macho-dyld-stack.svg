@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="580" viewBox="0 0 1040 580" role="img" aria-labelledby="lc-stack-title lc-stack-desc">
+  <title id="lc-stack-title">LiveContainer 五层 Mach-O 改造与运行时容器劫持堆栈</title>
+  <desc id="lc-stack-desc">展示一个未在 iOS 系统安装的 Guest IPA 如何经过 LCMachOUtils 静态变形、CodeSigner/JITLess 签名或 dyld 绕过、LCBootstrap 指针与 Bundle 劫持、NSFileManager 与 SecItem 128 组钥匙串隔离，最终通过 dlopen_nolock 启动。</desc>
+  <defs>
+    <pattern id="stack-dots" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="0.8" fill="#cbd5e1" opacity="0.55"/>
+    </pattern>
+    <marker id="stack-arrow-down" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#475569"/>
+    </marker>
+  </defs>
+
+  <!-- Paper Light Canvas -->
+  <rect x="0" y="0" width="1040" height="580" fill="#f8fafc"/>
+  <rect x="0" y="0" width="1040" height="580" fill="url(#stack-dots)"/>
+
+  <!-- Header -->
+  <g transform="translate(28, 24)">
+    <text x="0" y="18" fill="#0f172a" font-size="18" font-weight="700" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif">容器内核解剖：未装进系统的 IPA 如何在宿主进程内“借壳重生”</text>
+    <text x="0" y="38" fill="#475569" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">LAYER STACK · LIVECONTAINER RUNTIME ARCHITECTURE (LCMACHOUTILS · LCBOOTSTRAP · TWEAKS)</text>
+  </g>
+
+  <!-- Left Margin Direction Indicator -->
+  <g transform="translate(24, 92)">
+    <line x1="22" y1="16" x2="22" y2="392" stroke="#64748b" stroke-width="1.4" marker-end="url(#stack-arrow-down)"/>
+    <rect x="0" y="160" width="44" height="84" rx="4" fill="#f8fafc"/>
+    <text x="22" y="182" text-anchor="middle" fill="#475569" font-size="9.5" font-weight="600" font-family="ui-monospace, Menlo, monospace">INSTALL</text>
+    <text x="22" y="198" text-anchor="middle" fill="#475569" font-size="10" font-weight="600" font-family="'Geist', -apple-system, 'PingFang SC', sans-serif">静态改造</text>
+    <text x="22" y="216" text-anchor="middle" fill="#0284c7" font-size="10" font-weight="600" font-family="'Geist', -apple-system, 'PingFang SC', sans-serif">↓ 运行劫持</text>
+    <text x="22" y="232" text-anchor="middle" fill="#0284c7" font-size="9" font-weight="600" font-family="ui-monospace, Menlo, monospace">EXECUTION</text>
+  </g>
+
+  <!-- Outer Stack Silhouette -->
+  <rect x="84" y="88" width="924" height="416" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+
+  <!-- Layer 1: Mach-O Static Patching -->
+  <g transform="translate(96, 100)">
+    <rect x="0" y="0" width="900" height="72" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <rect x="14" y="14" width="68" height="16" rx="2" fill="#e2e8f0"/>
+    <text x="48" y="25" text-anchor="middle" fill="#334155" font-size="9" font-weight="700" font-family="ui-monospace, Menlo, monospace">L1 · STATIC</text>
+    <text x="14" y="52" fill="#64748b" font-size="9.5" font-family="ui-monospace, Menlo, monospace">LCMachOUtils.m</text>
+
+    <text x="180" y="27" fill="#0f172a" font-size="14" font-weight="700" font-family="'Geist', -apple-system, 'PingFang SC', sans-serif">Mach-O 静态变形与注入层</text>
+    <text x="180" y="50" fill="#334155" font-size="11.5" font-family="'Geist', -apple-system, 'PingFang SC', sans-serif">1) __PAGEZERO 缩容至 0x4000 避免地址溢出  2) MH_EXECUTE 改写为 MH_DYLIB  3) 注入 TweakLoader.dylib</text>
+
+    <rect x="744" y="18" width="142" height="36" rx="4" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="815" y="34" text-anchor="middle" fill="#0369a1" font-size="9.5" font-weight="600" font-family="ui-monospace, Menlo, monospace">vmaddr=0xFFFFC000</text>
+    <text x="815" y="48" text-anchor="middle" fill="#64748b" font-size="9" font-family="ui-monospace, Menlo, monospace">去掉 MH_PIE 标志</text>
+  </g>
+
+  <!-- Layer 2: Signing / Library Validation Bypass -->
+  <g transform="translate(96, 180)">
+    <rect x="0" y="0" width="900" height="72" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+    <rect x="14" y="14" width="68" height="16" rx="2" fill="#e0f2fe"/>
+    <text x="48" y="25" text-anchor="middle" fill="#0369a1" font-size="9" font-weight="700" font-family="ui-monospace, Menlo, monospace">L2 · SIGN</text>
+    <text x="14" y="52" fill="#64748b" font-size="9.5" font-family="ui-monospace, Menlo, monospace">CodeSigner.m</text>
+
+    <text x="180" y="27" fill="#0f172a" font-size="14" font-weight="700" font-family="'Geist', -apple-system, 'PingFang SC', sans-serif">端侧证书自签 (JITLess) 与库校验绕过层</text>
+    <text x="180" y="50" fill="#334155" font-size="11.5" font-family="'Geist', -apple-system, 'PingFang SC', sans-serif">iOS 26+ 强制 JITLess：用 SideStore 导入的 P12 证书遍历重签二进制 · 旧版 JIT 则 Hook dyld_fcntl/mmap</text>
+
+    <rect x="744" y="18" width="142" height="36" rx="4" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="815" y="34" text-anchor="middle" fill="#059669" font-size="9.5" font-weight="600" font-family="ui-monospace, Menlo, monospace">Security.framework</text>
+    <text x="815" y="48" text-anchor="middle" fill="#64748b" font-size="9" font-family="ui-monospace, Menlo, monospace">F_CHECK_LV -&gt; 0</text>
+  </g>
+
+  <!-- Layer 3: FOCAL Process & Dyld Spoofing -->
+  <g transform="translate(96, 260)">
+    <rect x="0" y="0" width="900" height="72" rx="6" fill="#fff1f2" stroke="#e11d48" stroke-width="1.6"/>
+    <rect x="14" y="14" width="68" height="16" rx="2" fill="#e11d48"/>
+    <text x="48" y="25" text-anchor="middle" fill="#ffffff" font-size="9" font-weight="700" font-family="ui-monospace, Menlo, monospace">L3 · CORE</text>
+    <text x="14" y="52" fill="#be123c" font-size="9.5" font-family="ui-monospace, Menlo, monospace">LCBootstrap.m</text>
+
+    <text x="180" y="27" fill="#0f172a" font-size="14" font-weight="700" font-family="'Geist', -apple-system, 'PingFang SC', sans-serif">进程身份伪装与 dyld4 内存指针欺骗层（核心引擎）</text>
+    <text x="180" y="50" fill="#334155" font-size="11.5" font-family="'Geist', -apple-system, 'PingFang SC', sans-serif">反汇编定位并篡改 mainBundle 指针、覆盖 dyld4::_NSGetExecutablePath、dlsym 动态还原 MH_EXECUTE</text>
+
+    <rect x="744" y="18" width="142" height="36" rx="4" fill="#ffffff" stroke="#fda4af" stroke-width="1"/>
+    <text x="815" y="34" text-anchor="middle" fill="#be123c" font-size="9.5" font-weight="600" font-family="ui-monospace, Menlo, monospace">builtin_vm_protect</text>
+    <text x="815" y="48" text-anchor="middle" fill="#475569" font-size="9" font-family="ui-monospace, Menlo, monospace">兼容 iOS 27 tbz 偏移</text>
+  </g>
+
+  <!-- Layer 4: Sandbox & 128-Keychain Multi-Open Isolation -->
+  <g transform="translate(96, 340)">
+    <rect x="0" y="0" width="900" height="72" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <rect x="14" y="14" width="68" height="16" rx="2" fill="#dcfce7"/>
+    <text x="48" y="25" text-anchor="middle" fill="#047857" font-size="9" font-weight="700" font-family="ui-monospace, Menlo, monospace">L4 · MULTI</text>
+    <text x="14" y="52" fill="#64748b" font-size="9.5" font-family="ui-monospace, Menlo, monospace">SecItem.m / NSFM</text>
+
+    <text x="180" y="27" fill="#0f172a" font-size="14" font-weight="700" font-family="'Geist', -apple-system, 'PingFang SC', sans-serif">多开沙盒路径重定向与 128 组钥匙串半隔离层</text>
+    <text x="180" y="50" fill="#334155" font-size="11.5" font-family="'Geist', -apple-system, 'PingFang SC', sans-serif">覆写 HOME/TMPDIR 与 AppGroup 目录；Hook SecItem* API，按容器分配 128 组 kSecAttrAccessGroup</text>
+
+    <rect x="744" y="18" width="142" height="36" rx="4" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="815" y="34" text-anchor="middle" fill="#047857" font-size="9.5" font-weight="600" font-family="ui-monospace, Menlo, monospace">livecontainer.shared.N</text>
+    <text x="815" y="48" text-anchor="middle" fill="#64748b" font-size="9" font-family="ui-monospace, Menlo, monospace">微信多开不串号关键</text>
+  </g>
+
+  <!-- Layer 5: Entry Handoff & Guest App Main -->
+  <g transform="translate(96, 420)">
+    <rect x="0" y="0" width="900" height="72" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+    <rect x="14" y="14" width="68" height="16" rx="2" fill="#e2e8f0"/>
+    <text x="48" y="25" text-anchor="middle" fill="#334155" font-size="9" font-weight="700" font-family="ui-monospace, Menlo, monospace">L5 · BOOT</text>
+    <text x="14" y="52" fill="#64748b" font-size="9.5" font-family="ui-monospace, Menlo, monospace">dlopen_nolock</text>
+
+    <text x="180" y="27" fill="#0f172a" font-size="14" font-weight="700" font-family="'Geist', -apple-system, 'PingFang SC', sans-serif">动态装载、插件激活与入口移交层</text>
+    <text x="180" y="50" fill="#334155" font-size="11.5" font-family="'Geist', -apple-system, 'PingFang SC', sans-serif">dlopen_nolock 拉起目标二进制 → TweakLoader 挂载外部 dylib → 跳转 getAppEntryPoint() 执行 UIApplicationMain</text>
+
+    <rect x="744" y="18" width="142" height="36" rx="4" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="815" y="34" text-anchor="middle" fill="#0f172a" font-size="9.5" font-weight="600" font-family="ui-monospace, Menlo, monospace">AppClip / LiveProcess</text>
+    <text x="815" y="48" text-anchor="middle" fill="#64748b" font-size="9" font-family="ui-monospace, Menlo, monospace">支持桌面直达与画中画多窗</text>
+  </g>
+
+  <!-- Bottom Legend Bar -->
+  <g transform="translate(24, 524)">
+    <rect x="0" y="0" width="836" height="36" rx="6" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+    <rect x="16" y="12" width="12" height="12" rx="2" fill="#fff1f2" stroke="#e11d48" stroke-width="1.3"/>
+    <text x="34" y="22" fill="#334155" font-size="10.5" font-family="'Geist', -apple-system, 'PingFang SC', sans-serif">核心运行时欺骗层（唯一珊瑚焦距高亮）</text>
+
+    <rect x="292" y="12" width="12" height="12" rx="2" fill="#dcfce7" stroke="#059669" stroke-width="1"/>
+    <text x="310" y="22" fill="#334155" font-size="10.5" font-family="'Geist', -apple-system, 'PingFang SC', sans-serif">128 组钥匙串隔离（支撑微信等应用多开）</text>
+
+    <rect x="572" y="12" width="12" height="12" rx="2" fill="#e0f2fe" stroke="#0284c7" stroke-width="1"/>
+    <text x="590" y="22" fill="#334155" font-size="10.5" font-family="'Geist', -apple-system, 'PingFang SC', sans-serif">iOS 26+ 强制端侧重签 (JITLess)</text>
+  </g>
+
+  <!-- Brand Watermark -->
+  <g transform="translate(870.0, 544.0)" opacity="0.88">
+    <rect x="0" y="0" width="146" height="22" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9"/>
+    <text x="73" y="14.5" fill="#475569" font-size="9.5" font-family="var(--font-mono, ui-monospace, Menlo, monospace)" font-weight="500" text-anchor="middle">https://lijianfei.com</text>
+  </g>
+</svg>
