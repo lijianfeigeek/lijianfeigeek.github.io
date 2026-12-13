@@ -2,7 +2,7 @@
 <feed xmlns="http://www.w3.org/2005/Atom">
     <id>https://lijianfei.com/</id>
     <title>lijianfei.com</title>
-    <updated>2026-12-13T02:25:23.219Z</updated>
+    <updated>2026-12-13T03:06:04.680Z</updated>
     <generator>https://github.com/getgridea/gridea</generator>
     <link rel="alternate" href="https://lijianfei.com/"/>
     <link rel="self" href="https://lijianfei.com/atom.xml"/>
@@ -14,6 +14,16 @@
         <updated>2026-12-13T02:20:00.000Z</updated>
         <summary type="html"><![CDATA[<p>在之前的侧载实践里，哪怕我已经用上了 SideStore 或 LiveContainer，整条链路往往还是有两根脱不开的“拐杖”：首次生成配对文件必须插一次电脑，而日常续签依赖的 <strong>LocalDevVPN</strong> 又在 2026 年 12 月初突遭 App Store 下架。当我把最近在社区迅速升温的 <strong><a href="https://github.com/iamgasgass/iLoaderX">iamgasgass/iLoaderX</a></strong>（<code>v1.7.0</code>）全部源码拉到本地逐模块精读后，我发现它并不是又一个换皮前端，而是一套直接把电脑端侧载引擎“塞进 iPhone 沙盒”的重型混编工程。</p>
 <p>这套代码库包含 <strong>59 个核心 Swift 模块（39,311 行）</strong>、<strong>9 个语种本地化文件（14,803 行）</strong> 以及 <strong>13 个自研 Rust 核心模块（7,014 行）</strong>。为了彻底跑通“<strong>零电脑自配对、跨工具零吊销共用证书、无 LocalDevVPN 双轨回环，甚至在纯蜂窝网络下靠飞行模式偷渡建隧</strong>”，作者在应用内部直接手写了 WireGuard 协议栈、动态端口扫描器与三大魔改底层库补丁。下面我将从源码级视角，把这套极其硬核的工程实现彻底拆解一遍。</p>
+]]></summary>
+    </entry>
+    <entry>
+        <title type="html"><![CDATA[一套 Rust 代码直出五大原生端：解剖 Safay 的零 I/O 保险库、Epoch 会话隔离与弱 ETag 同步内核]]></title>
+        <id>https://lijianfei.com/post/safay-rust-zero-io-totp-architecture/</id>
+        <link href="https://lijianfei.com/post/safay-rust-zero-io-totp-architecture/">
+        </link>
+        <updated>2026-12-12T10:30:00.000Z</updated>
+        <summary type="html"><![CDATA[<p>在开源两步验证（2FA）工具里，大多数跨平台项目要么套一层 Electron 或 WebView 吃掉几百兆内存，要么在生物识别、云端并发冲突和剪贴板防泄漏上留下一堆“看似能用、实则一戳就破”的工程缝隙。当我把 <strong><a href="https://github.com/gicek/safay">gicek/safay</a></strong>（<code>v1.8.0</code>）的完整代码拉到本地逐层精读并跑通核心测试套件后，我发现它几乎是按“密码学黄金基线 + Sans-IO 协议机”的教科书标准硬生生重构出来的。</p>
+<p>整套代码库全部用 Rust（2024 Edition）编写，借助 Longbridge 开源的原生 UI 引擎 <strong>NSH</strong>，用同一份工程代码直接编译出 macOS、iOS/iPadOS、Android、Windows 与 Linux 五大平台的原生窗口与系统控件。为了验证它的零 I/O 分层是否真的名副其实，我在本地 Apple Silicon 环境使用 Rust <code>1.100.0</code> 直接运行了核心测试与集成测试，<strong><code>safay-core</code>（101 项单元测试 + 13 项跨端黄金向量基准）与 <code>safay-app</code>（14 项单元测试 + 42 项集成测试）共计 170 项测试全部通过</strong>。下面我从源码级视角，把这套硬核架构拆开讲透。</p>
 ]]></summary>
     </entry>
     <entry>
@@ -991,16 +1001,6 @@
         <updated>2026-11-04T08:30:00.000Z</updated>
         <summary type="html"><![CDATA[<p>在构建复杂大语言模型（LLM）智能体系统的过程中，我们往往会陷入一种“调度器反噬”的工程困局：为了让大模型按照预设流程执行几个前后依赖的任务，开发者不得不引入庞大笨重的工作流引擎。这些引擎塞满了复杂的有向无环图（DAG）拓扑排序器、状态机转换逻辑、分布式队列、超时重试看门狗与跨进程通信锁。然而具有讽刺意味的是，现代推理大模型本身就具备极其出色的逻辑推理与上下文规划能力，我们却在它外围套上了一副笨重的工控自动化枷锁。</p>
 <p>最近，我深度研读并实践了开发者 Minglink 为 <strong>DeepSeek Harness</strong>（DSH）生态开源的软工作流插件 <strong>dsh-jailbreak-workflow</strong>（npm 包名：<code>@xiaoso/dsh-workflow-lite</code>）。它彻底颠覆了以往 Dify、LangChain 或 ComfyUI 这类“重调度器、轻模型”的传统套路，开创性地提出了 <strong>软工作流（Soft Orchestration）</strong> 理念：<strong>整个插件源码中没有一行执行引擎，仅负责在 React Flow 画布上进行可视化编排，将其纯函数式编译成一份高度收敛的“派发计划提示词”，交由当前会话中的大模型自驱完成调度与执行</strong>。在本文中，我将以第一视角深入剖析其底层微内核设计、计划编译机制、双向人在回路（HITL）通信以及在红队安全评测中的硬核工程实践。</p>
-]]></summary>
-    </entry>
-    <entry>
-        <title type="html"><![CDATA[写好独立软件想收费？别让一串布尔值毁了授权：从 76 起破解反思到 software-protection 架构落地]]></title>
-        <id>https://lijianfei.com/post/software-protection-skill-architecture/</id>
-        <link href="https://lijianfei.com/post/software-protection-skill-architecture/">
-        </link>
-        <updated>2026-11-03T12:55:00.000Z</updated>
-        <summary type="html"><![CDATA[<p>在 AI 辅助编程几乎成为开发者标配的今天，无论是使用 Claude Code、Cursor 还是各类代码助手，只要需求拆解得当，一个人往往几天就能快速跑通一款桌面端工具、音视频转换插件或生产力小软件的核心原型。然而，当好不容易把软件推向市场、准备接入卡密或商业许可证收费时，很多独立开发者却瞬间跌入完全陌生的安全陷阱：费尽心思加上的授权校验，往往在几分钟内就被破解者绕过。</p>
-<p>之所以会出现这种窘境，是因为绝大多数开发者容易将“密码学上的算法正确”与“软件在本地运行时的执行完整性”混为一谈。最近我在 GitHub 上深入调研了一个名为 <code>software-protection-skill</code> 的开源项目，它从看雪、吾爱破解等安全社区的 76 起公开实战案例中反推防御，系统提炼出 12 类典型失效模式，并封装为标准的 Agent 技能规范。在本文中，我将结合该项目的底层逻辑，拆解商业授权的信任边界与加固实操。</p>
 ]]></summary>
     </entry>
 </feed>
