@@ -1,0 +1,162 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="464" viewBox="0 0 960 464" role="img" aria-labelledby="wcrefine-vmremap-title wcrefine-vmremap-desc" data-diagram="data-flow">
+  <title id="wcrefine-vmremap-title">WCRefine ARM64 vm_remap 页覆盖与 PC 相对跳板执行流</title>
+  <desc id="wcrefine-vmremap-desc">展示 WCRefine 如何在禁用 VM_PROT_COPY 的现代 macOS 上，通过匿名页复制修改、mprotect(RX)、vm_remap 原子覆盖代码页与裸汇编寄存器保存跳板实现无损 ARM64 函数拦截。</desc>
+  <defs>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="11" cy="11" r="0.8" fill="rgba(45,49,66,0.10)"/>
+    </pattern>
+    <marker id="arr-muted" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#4f5d75"/>
+    </marker>
+    <marker id="arr-accent" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#bf4520"/>
+    </marker>
+    <marker id="arr-link" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#2e5aa8"/>
+    </marker>
+  </defs>
+
+  <rect width="960" height="464" fill="#f8fafc"/>
+  <rect width="960" height="464" fill="url(#dots)"/>
+
+  <!-- Header Strip -->
+  <g transform="translate(0, 0)">
+    <rect x="0" y="0" width="960" height="52" fill="#ffffff"/>
+    <line x1="0" y1="52" x2="960" y2="52" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+    <text x="24" y="21" fill="#5a6580" font-size="8.5" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace" letter-spacing="0.16em">DATA FLOW · ARM64 LIVE CODE PATCHING &amp; TRAMPOLINE RE-ENCODING</text>
+    <text x="24" y="42" fill="#0f172a" font-size="16" font-weight="700" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">绕过 vm_protect 限制：ARM64 代码页替换与跳板重编码流水线</text>
+  </g>
+
+  <!-- Step Header Strip -->
+  <g transform="translate(152, 60)">
+    <g transform="translate(0, 0)">
+      <rect x="52" y="0" width="44" height="18" rx="9" fill="rgba(45,49,66,0.12)"/>
+      <text x="74" y="12.5" fill="#2d3142" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">01</text>
+      <text x="74" y="30" fill="#4f5d75" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">ALLOC</text>
+    </g>
+    <g transform="translate(156, 0)">
+      <rect x="52" y="0" width="44" height="18" rx="9" fill="rgba(45,49,66,0.12)"/>
+      <text x="74" y="12.5" fill="#2d3142" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">02</text>
+      <text x="74" y="30" fill="#4f5d75" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">RE-ENCODE</text>
+    </g>
+    <g transform="translate(312, 0)">
+      <rect x="52" y="0" width="44" height="18" rx="9" fill="rgba(191,69,32,0.20)"/>
+      <text x="74" y="12.5" fill="#bf4520" font-size="9" font-weight="700" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">03</text>
+      <text x="74" y="30" fill="#bf4520" font-size="9" font-weight="700" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">REMAP</text>
+    </g>
+    <g transform="translate(468, 0)">
+      <rect x="52" y="0" width="44" height="18" rx="9" fill="rgba(45,49,66,0.12)"/>
+      <text x="74" y="12.5" fill="#2d3142" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">04</text>
+      <text x="74" y="30" fill="#4f5d75" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">STUB</text>
+    </g>
+    <g transform="translate(624, 0)">
+      <rect x="52" y="0" width="44" height="18" rx="9" fill="rgba(45,49,66,0.12)"/>
+      <text x="74" y="12.5" fill="#2d3142" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">05</text>
+      <text x="74" y="30" fill="#4f5d75" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">RESUME</text>
+    </g>
+  </g>
+
+  <!-- Lanes Background -->
+  <rect x="0" y="100" width="960" height="88" fill="rgba(45,49,66,0.02)"/>
+  <rect x="0" y="276" width="960" height="88" fill="rgba(45,49,66,0.02)"/>
+  <line x1="0" y1="100" x2="960" y2="100" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+  <line x1="0" y1="188" x2="960" y2="188" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+  <line x1="0" y1="276" x2="960" y2="276" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+  <line x1="0" y1="364" x2="960" y2="364" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+  <line x1="148" y1="100" x2="148" y2="364" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+
+  <!-- Left Lane Labels -->
+  <g transform="translate(74, 136)">
+    <text x="0" y="0" fill="#4f5d75" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">ANON PAGE</text>
+    <text x="0" y="14" fill="#64748b" font-size="8.5" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">匿名页与跳板</text>
+  </g>
+  <g transform="translate(74, 224)">
+    <text x="0" y="0" fill="#4f5d75" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">TEXT PAGE</text>
+    <text x="0" y="14" fill="#64748b" font-size="8.5" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">wechat.dylib</text>
+  </g>
+  <g transform="translate(74, 312)">
+    <text x="0" y="0" fill="#4f5d75" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">PLUGIN ABI</text>
+    <text x="0" y="14" fill="#64748b" font-size="8.5" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">裸汇编与观测</text>
+  </g>
+
+  <!-- ARROWS (Drawn BEFORE Nodes) -->
+  <!-- Step 1 -> Step 2 (Lane 0) -->
+  <path d="M 294 144 L 314 144" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arr-muted)"/>
+  <!-- Step 2 -> Step 3 (Lane 0 down to Lane 1, FOCAL ACCENT) -->
+  <path d="M 450 144 L 462 144 Q 470 144 470 152 L 470 224 Q 470 232 478 232 L 486 232" fill="none" stroke="#bf4520" stroke-width="1.5" marker-end="url(#arr-accent)"/>
+  <!-- Label Mask for Focal Arrow -->
+  <rect x="434" y="176" width="76" height="16" rx="3" fill="#f8fafc" stroke="rgba(191,69,32,0.35)" stroke-width="0.7"/>
+  <text x="472" y="187" fill="#bf4520" font-size="8" font-weight="700" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">vm_remap RX</text>
+
+  <!-- Step 3 -> Step 4 (Lane 1 down to Lane 2) -->
+  <path d="M 606 232 L 618 232 Q 626 232 626 240 L 626 312 Q 626 320 634 320 L 642 320" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arr-link)"/>
+  <!-- Step 4 -> Step 5 (Lane 2 up to Lane 0) -->
+  <path d="M 762 320 L 774 320 Q 782 320 782 312 L 782 152 Q 782 144 790 144 L 798 144" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arr-muted)"/>
+  <!-- Step 5 -> Step 3 resume (Lane 0 down to Lane 1 dashed) -->
+  <path d="M 850 176 L 850 224 Q 850 232 842 232 L 614 232" fill="none" stroke="#4f5d75" stroke-width="1.1" stroke-dasharray="4,3" marker-end="url(#arr-muted)"/>
+
+  <!-- NODES -->
+  <!-- Node (Lane 0, Step 0): mmap 16KB copy -->
+  <g transform="translate(158, 112)">
+    <rect x="0" y="0" width="136" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+    <rect x="6" y="6" width="32" height="12" rx="3" fill="#e2e8f0"/>
+    <text x="22" y="14.5" fill="#475569" font-size="7" font-weight="700" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">MEM</text>
+    <text x="68" y="30" fill="#0f172a" font-size="11.5" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">匿名页拷贝与修改</text>
+    <text x="68" y="46" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">mmap(RW) + mprotect(RX)</text>
+  </g>
+
+  <!-- Node (Lane 0, Step 1): Trampoline Builder -->
+  <g transform="translate(314, 112)">
+    <rect x="0" y="0" width="136" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+    <rect x="6" y="6" width="36" height="12" rx="3" fill="#e2e8f0"/>
+    <text x="24" y="14.5" fill="#475569" font-size="7" font-weight="700" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">ASM</text>
+    <text x="68" y="30" fill="#0f172a" font-size="11.5" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">48B 跳板指令重编码</text>
+    <text x="68" y="46" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">B.cond / CBZ / TBZ 重算</text>
+  </g>
+
+  <!-- Node (Lane 1, Step 2): vm_remap OVERWRITE (FOCAL) -->
+  <g transform="translate(486, 200)">
+    <rect x="0" y="0" width="120" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.4"/>
+    <rect x="6" y="6" width="40" height="12" rx="3" fill="rgba(191,69,32,0.18)"/>
+    <text x="26" y="14.5" fill="#bf4520" font-size="7" font-weight="700" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">KERNEL</text>
+    <text x="60" y="30" fill="#0f172a" font-size="11.5" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">原子覆写代码页</text>
+    <text x="60" y="46" fill="#9a3412" font-size="8.5" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">ldr x16 / br x16</text>
+  </g>
+
+  <!-- Node (Lane 2, Step 3): Naked Stub -->
+  <g transform="translate(642, 288)">
+    <rect x="0" y="0" width="120" height="64" rx="6" fill="#ffffff" stroke="#2e5aa8" stroke-width="1.1"/>
+    <rect x="6" y="6" width="36" height="12" rx="3" fill="rgba(46,90,168,0.14)"/>
+    <text x="24" y="14.5" fill="#2e5aa8" font-size="7" font-weight="700" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">HOOK</text>
+    <text x="60" y="30" fill="#0f172a" font-size="11.5" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">裸汇编现场保护</text>
+    <text x="60" y="46" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">保存 x0-x18 · nzcv</text>
+  </g>
+
+  <!-- Node (Lane 0, Step 4): Trampoline Resume -->
+  <g transform="translate(798, 112)">
+    <rect x="0" y="0" width="136" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+    <rect x="6" y="6" width="38" height="12" rx="3" fill="#e2e8f0"/>
+    <text x="25" y="14.5" fill="#475569" font-size="7" font-weight="700" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">EXEC</text>
+    <text x="68" y="30" fill="#0f172a" font-size="11.5" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">恢复寄存器并返回</text>
+    <text x="68" y="46" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">原序言 → +16B 续点</text>
+  </g>
+
+  <!-- Legend Strip -->
+  <line x1="24" y1="388" x2="936" y2="388" stroke="#e2e8f0" stroke-width="1"/>
+  <g transform="translate(24, 408)">
+    <line x1="0" y1="8" x2="24" y2="8" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arr-muted)"/>
+    <text x="32" y="11" fill="#475569" font-size="10" font-family="'Geist', 'Noto Sans SC', sans-serif">页准备与跳板恢复流</text>
+
+    <line x1="170" y1="8" x2="194" y2="8" stroke="#bf4520" stroke-width="1.5" marker-end="url(#arr-accent)"/>
+    <text x="202" y="11" fill="#bf4520" font-size="10" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif">核心突破：VM_FLAGS_OVERWRITE 覆写签名代码页</text>
+
+    <line x1="484" y1="8" x2="508" y2="8" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arr-link)"/>
+    <text x="516" y="11" fill="#2e5aa8" font-size="10" font-family="'Geist', 'Noto Sans SC', sans-serif">落入 WCRCaptureStub 观测消息 ABI</text>
+  </g>
+
+  <!-- Brand Watermark -->
+  <g transform="translate(790.0, 428.0)" opacity="0.88">
+    <rect x="0" y="0" width="146" height="22" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9"/>
+    <text x="73" y="14.5" fill="#475569" font-size="9.5" font-family="var(--font-mono, ui-monospace, Menlo, monospace)" font-weight="500" text-anchor="middle">https://lijianfei.com</text>
+  </g>
+</svg>
