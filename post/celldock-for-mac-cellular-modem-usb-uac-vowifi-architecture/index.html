@@ -1,0 +1,1498 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>把 USB 蜂窝模组直接接进 macOS：拆解 CellDock 的用户态 IOKit 驱动、动态声卡注入与 Go VoWiFi 跨域栈 | lijianfei.com</title>
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+<meta name="msvalidate.01" content="368D23465AB7E6548008C3BE1F5998B0" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="shortcut icon" href="https://lijianfei.com/favicon.ico?v=1797484351232">
+<link href="https://cdn.jsdelivr.net/npm/remixicon@2.3.0/fonts/remixicon.css" rel="stylesheet">
+<link rel="stylesheet" href="https://lijianfei.com/styles/main.css">
+<link rel="stylesheet" href="/search.css?v=c6758d9c">
+<script src="/search.js?v=c6758d9c" defer></script>
+<link rel="alternate" type="application/atom+xml" title="把 USB 蜂窝模组直接接进 macOS：拆解 CellDock 的用户态 IOKit 驱动、动态声卡注入与 Go VoWiFi 跨域栈 | lijianfei.com - Atom Feed" href="https://lijianfei.com/atom.xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Droid+Serif:400,700">
+<script id="chatway" async="true" src="https://cdn.chatway.app/widget.js?id=laNLrbQJYsup"></script>
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5152652314157130"
+     crossorigin="anonymous">
+</script>
+
+<script type="text/javascript">
+    (function(c,l,a,r,i,t,y){
+        c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
+        t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
+        y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
+    })(window, document, "clarity", "script", "m0j4678d23");
+</script>
+     
+
+
+<script async src="https://www.googletagmanager.com/gtag/js?id=UA-74398720-1"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'UA-74398720-1');
+</script>
+
+
+    <link rel="canonical" href="https://lijianfei.com/post/celldock-for-mac-cellular-modem-usb-uac-vowifi-architecture/">
+    <meta name="description" content="在 Mac 上折腾 USB 蜂窝上网卡（比如常见的 QDC507 随身 Wi-Fi/蜂窝模组）时，绝大多数开源工具要么只是包装了一层网页管理后台，要么在串口驱动、通话音频、多卡热插拔和系统默认路由冲突面前原地卡死。当我把 CellDock（..." />
+    <meta name="keywords" content="macOS,Swift,IOKit,VoWiFi,eSIM,SOCKS5,开源项目" />
+
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="lijianfei.com">
+    <meta property="og:title" content="把 USB 蜂窝模组直接接进 macOS：拆解 CellDock 的用户态 IOKit 驱动、动态声卡注入与 Go VoWiFi 跨域栈">
+    <meta property="og:description" content="在 Mac 上折腾 USB 蜂窝上网卡（比如常见的 QDC507 随身 Wi-Fi/蜂窝模组）时，绝大多数开源工具要么只是包装了一层网页管理后台，要么在串口驱动、通话音频、多卡热插拔和系统默认路由冲突面前原地卡死。当我把 CellDock（...">
+    <meta property="og:url" content="https://lijianfei.com/post/celldock-for-mac-cellular-modem-usb-uac-vowifi-architecture/">
+    <meta property="og:image" content="https://lijianfei.com/post-images/celldock-for-mac-cellular-modem-usb-uac-vowifi-architecture.png"/>
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="675">
+    <meta property="article:published_time" content="2026-12-17T05:15:00.000Z">
+    <meta property="article:author" content="李剑飞 (Jeffery Li)">
+    
+    <meta property="article:tag" content="macOS">
+    
+    <meta property="article:tag" content="Swift">
+    
+    <meta property="article:tag" content="IOKit">
+    
+    <meta property="article:tag" content="VoWiFi">
+    
+    <meta property="article:tag" content="eSIM">
+    
+    <meta property="article:tag" content="SOCKS5">
+    
+    <meta property="article:tag" content="开源项目">
+    
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:site" content="@lijianfei_com">
+    <meta name="twitter:creator" content="@lijianfei_com">
+    <meta name="twitter:title" content="把 USB 蜂窝模组直接接进 macOS：拆解 CellDock 的用户态 IOKit 驱动、动态声卡注入与 Go VoWiFi 跨域栈">
+    <meta name="twitter:description" content="在 Mac 上折腾 USB 蜂窝上网卡（比如常见的 QDC507 随身 Wi-Fi/蜂窝模组）时，绝大多数开源工具要么只是包装了一层网页管理后台，要么在串口驱动、通话音频、多卡热插拔和系统默认路由冲突面前原地卡死。当我把 CellDock（...">
+    <meta name="twitter:image" content="https://lijianfei.com/post-images/celldock-for-mac-cellular-modem-usb-uac-vowifi-architecture.png">
+
+    <!-- JSON-LD Structured Data for Google -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "BlogPosting",
+      "headline": "把 USB 蜂窝模组直接接进 macOS：拆解 CellDock 的用户态 IOKit 驱动、动态声卡注入与 Go VoWiFi 跨域栈",
+      "description": "在 Mac 上折腾 USB 蜂窝上网卡（比如常见的 QDC507 随身 Wi-Fi/蜂窝模组）时，绝大多数开源工具要么只是包装了一层网页管理后台，要么在串口驱动、通话音频、多卡热插拔和系统默认路由冲突面前原地卡死。当我把 CellDock（...",
+      "image": "https://lijianfei.com/post-images/celldock-for-mac-cellular-modem-usb-uac-vowifi-architecture.png",
+      "datePublished": "2026-12-17T05:15:00.000Z",
+      "dateModified": "2026-12-17T05:15:00.000Z",
+      "author": {
+        "@type": "Person",
+        "name": "李剑飞 (Jeffery Li)",
+        "url": "https://lijianfei.com"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "lijianfei.com",
+        "logo": {
+          "@type": "ImageObject",
+          "url": "https://lijianfei.com/favicon.ico"
+        }
+      },
+      "mainEntityOfPage": {
+        "@type": "WebPage",
+        "@id": "https://lijianfei.com/post/celldock-for-mac-cellular-modem-usb-uac-vowifi-architecture/"
+      }
+    }
+    </script>
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "首页",
+          "item": "https://lijianfei.com/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "macOS",
+          "item": "https://lijianfei.com/tag/macos/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "把 USB 蜂窝模组直接接进 macOS：拆解 CellDock 的用户态 IOKit 驱动、动态声卡注入与 Go VoWiFi 跨域栈",
+          "item": "https://lijianfei.com/post/celldock-for-mac-cellular-modem-usb-uac-vowifi-architecture/"
+        }
+      ]
+    }
+    </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.10.0/katex.min.css">
+    <script src="https://cdn.bootcss.com/highlight.js/9.12.0/highlight.min.js"></script>
+    <style>
+      .mermaid {
+        text-align: center;
+        margin: 24px auto;
+        overflow-x: auto;
+        background-color: #fafbfc;
+        padding: 16px;
+        border-radius: 6px;
+        border: 1px solid #e1e4e8;
+      }
+      .mermaid[data-processed="true"] {
+        background-color: transparent;
+        border: none;
+        padding: 0;
+      }
+      .mermaid svg {
+        max-width: 100%;
+        height: auto;
+        margin: 0 auto;
+      }
+      .katex-block {
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        max-width: 100% !important;
+        padding: 4px 0 !important;
+        margin: 1.2em 0 !important;
+        box-sizing: border-box !important;
+        -webkit-overflow-scrolling: touch;
+      }
+      .katex-block .katex-display {
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+        text-align: center;
+      }
+      /* GitHub-style Markdown Alerts */
+      .post-content blockquote.markdown-alert {
+        position: relative !important;
+        padding: 12px 18px !important;
+        margin: 20px 0 !important;
+        color: #24292f !important;
+        border-left: 4px solid #d0d7de !important;
+        border-radius: 6px !important;
+        background-color: #f6f8fa !important;
+        font-size: 0.95em !important;
+        line-height: 1.65 !important;
+      }
+      .post-content blockquote.markdown-alert:before {
+        display: none !important;
+        content: "" !important;
+      }
+      .post-content blockquote.markdown-alert p {
+        margin: 6px 0 !important;
+        color: #334155 !important;
+      }
+      .post-content blockquote.markdown-alert p:last-child {
+        margin-bottom: 0 !important;
+      }
+      .post-content blockquote.markdown-alert .markdown-alert-title {
+        display: flex !important;
+        align-items: center !important;
+        gap: 8px !important;
+        font-weight: 700 !important;
+        font-size: 14px !important;
+        margin-bottom: 8px !important;
+        text-transform: uppercase !important;
+        letter-spacing: 0.5px !important;
+      }
+      .post-content blockquote.markdown-alert .markdown-alert-title svg {
+        width: 16px !important;
+        height: 16px !important;
+        flex-shrink: 0 !important;
+      }
+      .post-content blockquote.markdown-alert.markdown-alert-note {
+        border-left-color: #0969da !important;
+        background-color: #f0f7ff !important;
+      }
+      .post-content blockquote.markdown-alert.markdown-alert-note .markdown-alert-title {
+        color: #0969da !important;
+      }
+      .post-content blockquote.markdown-alert.markdown-alert-tip {
+        border-left-color: #1a7f37 !important;
+        background-color: #f6fbf7 !important;
+      }
+      .post-content blockquote.markdown-alert.markdown-alert-tip .markdown-alert-title {
+        color: #1a7f37 !important;
+      }
+      .post-content blockquote.markdown-alert.markdown-alert-important {
+        border-left-color: #8250df !important;
+        background-color: #fbf9ff !important;
+      }
+      .post-content blockquote.markdown-alert.markdown-alert-important .markdown-alert-title {
+        color: #8250df !important;
+      }
+      .post-content blockquote.markdown-alert.markdown-alert-warning {
+        border-left-color: #9a6700 !important;
+        background-color: #fffbf2 !important;
+      }
+      .post-content blockquote.markdown-alert.markdown-alert-warning .markdown-alert-title {
+        color: #9a6700 !important;
+      }
+      .post-content blockquote.markdown-alert.markdown-alert-caution {
+        border-left-color: #d1242f !important;
+        background-color: #fff5f5 !important;
+      }
+      .post-content blockquote.markdown-alert.markdown-alert-caution .markdown-alert-title {
+        color: #d1242f !important;
+      }
+      .post-content blockquote.markdown-alert h3,
+      .post-content blockquote.markdown-alert h4 {
+        margin-top: 8px !important;
+        margin-bottom: 8px !important;
+        color: inherit !important;
+      }
+      .post-content blockquote.markdown-alert ul,
+      .post-content blockquote.markdown-alert ol {
+        padding-left: 24px !important;
+        margin: 8px 0 !important;
+      }
+      .post-content blockquote.markdown-alert li {
+        margin: 4px 0 !important;
+      }
+      /* 容错修复：防止任务列表项重复渲染或裸露未解析标签 */
+      .post-content .task-list-item strong + .task-list-item-label,
+      .post-content .task-list-item em + .task-list-item-label,
+      .post-content .task-list-item code + .task-list-item-label {
+        display: none !important;
+      }
+      /* Diagram & Image Zoom Lightbox Modal */
+      .post-content img {
+        cursor: zoom-in !important;
+        transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease !important;
+      }
+      .post-content img:hover {
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08) !important;
+      }
+      .diagram-zoom-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 999999;
+        background: rgba(15, 23, 42, 0.82);
+        -webkit-backdrop-filter: blur(16px);
+        backdrop-filter: blur(16px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        opacity: 0;
+        visibility: hidden;
+        transition: opacity 0.25s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.25s;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .diagram-zoom-overlay.active {
+        opacity: 1;
+        visibility: visible;
+      }
+      .diagram-zoom-stage {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        position: relative;
+        cursor: grab;
+      }
+      .diagram-zoom-stage.dragging {
+        cursor: grabbing;
+      }
+      .diagram-zoom-img {
+        max-width: 92vw;
+        max-height: 86vh;
+        object-fit: contain;
+        transform-origin: center center;
+        transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+        box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.45);
+        border-radius: 8px;
+        background-color: #ffffff;
+      }
+      .diagram-zoom-toolbar {
+        position: absolute;
+        bottom: 24px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        background: rgba(255, 255, 255, 0.95);
+        -webkit-backdrop-filter: blur(12px);
+        backdrop-filter: blur(12px);
+        padding: 6px 14px;
+        border-radius: 30px;
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.06);
+        z-index: 10;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      .diagram-zoom-btn {
+        background: transparent;
+        border: none;
+        outline: none;
+        color: #1e293b;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
+        font-size: 14px;
+        padding: 0;
+      }
+      .diagram-zoom-btn:hover {
+        background: #f1f5f9;
+        color: #0284c7;
+        transform: scale(1.08);
+      }
+      .diagram-zoom-btn:active {
+        transform: scale(0.95);
+      }
+      .diagram-zoom-info {
+        font-size: 12px;
+        font-weight: 600;
+        color: #475569;
+        min-width: 46px;
+        text-align: center;
+      }
+      .diagram-zoom-close {
+        position: absolute;
+        top: 20px;
+        right: 24px;
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.92);
+        -webkit-backdrop-filter: blur(8px);
+        backdrop-filter: blur(8px);
+        border: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #1e293b;
+        cursor: pointer;
+        box-shadow: 0 4px 14px rgba(0,0,0,0.18);
+        transition: all 0.15s ease;
+        z-index: 10;
+      }
+      .diagram-zoom-close:hover {
+        background: #ffffff;
+        color: #e11d48;
+        transform: scale(1.08);
+      }
+      .diagram-zoom-hint {
+        position: absolute;
+        top: 24px;
+        left: 50%;
+        transform: translateX(-50%);
+        color: rgba(255, 255, 255, 0.85);
+        font-size: 12px;
+        font-weight: 500;
+        pointer-events: none;
+        text-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+        letter-spacing: 0.5px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="main">
+      <div class="main-content">
+        <div class="site-header">
+  <a href="https://lijianfei.com">
+  <img class="avatar" src="https://lijianfei.com/images/avatar.png?v=1797484351232" alt="">
+  </a>
+  <h1 class="site-title">
+    lijianfei.com
+  </h1>
+  <p class="site-description">
+    思危，思退，思变。<br>
+追求进步，不求完美。<br>
+做好小事，熬过难事，静成大事。<br>
+语以泄败，事以密成，沉得住气，静得下心。
+  </p>
+  <div class="menu-container">
+    
+      
+        <a href="/" class="menu">
+          首页
+        </a>
+      
+    
+      
+        <a href="/archives" class="menu">
+          归档
+        </a>
+      
+    
+      
+        <a href="/tags" class="menu">
+          标签
+        </a>
+      
+    
+      
+        <a href="/post/about" class="menu">
+          关于我
+        </a>
+      
+    
+      
+        <a href="https://github.com/lijianfeigeek" class="menu" target="_blank">
+          Github
+        </a>
+      
+    
+    <button type="button" class="menu-search-btn" aria-label="搜索全站文章">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+      <span>搜索</span>
+      <kbd class="menu-search-kbd">⌘K</kbd>
+    </button>
+  </div>
+  <div class="social-container">
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+  </div>
+
+  <div class="gh-contrib-card">
+    <div class="gh-contrib-top">
+      <div class="gh-contrib-info">
+        <a href="https://github.com/lijianfeigeek" target="_blank" rel="noopener" class="gh-contrib-user">
+          <i class="ri-github-fill"></i>
+          <span id="gh-contrib-count">2,964</span>
+          <span id="gh-contrib-label">contributions in the last year</span>
+        </a>
+      </div>
+      <div class="gh-contrib-tabs">
+        <button type="button" class="gh-tab active" data-view="global">GitHub 个人全貌</button>
+        <button type="button" class="gh-tab" data-view="site">博客仓库提交</button>
+      </div>
+    </div>
+    <div class="gh-contrib-graph-wrapper">
+      <div id="gh-contrib-graph" class="gh-contrib-graph">
+        <svg viewBox="0 0 725 125" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg">
+  <g class="months"><text x="30" y="12" font-size="10" fill="#656d76" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">Aug</text><text x="30" y="12" font-size="10" fill="#656d76" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">Sep</text><text x="82" y="12" font-size="10" fill="#656d76" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">Oct</text><text x="134" y="12" font-size="10" fill="#656d76" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">Nov</text><text x="199" y="12" font-size="10" fill="#656d76" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">Dec</text><text x="251" y="12" font-size="10" fill="#656d76" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">Jan</text><text x="316" y="12" font-size="10" fill="#656d76" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">Feb</text><text x="368" y="12" font-size="10" fill="#656d76" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">Mar</text><text x="420" y="12" font-size="10" fill="#656d76" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">Apr</text><text x="472" y="12" font-size="10" fill="#656d76" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">May</text><text x="537" y="12" font-size="10" fill="#656d76" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">Jun</text><text x="589" y="12" font-size="10" fill="#656d76" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">Jul</text><text x="641" y="12" font-size="10" fill="#656d76" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">Aug</text></g>
+  <g class="days" font-size="9" fill="#656d76" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">
+    <text x="5" y="42">Mon</text>
+    <text x="5" y="68">Wed</text>
+    <text x="5" y="94">Fri</text>
+  </g>
+  <g class="cells"><rect class="gh-contrib-cell" data-date="2025-08-31" data-count="8" x="30" y="20" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2025-09-01" data-count="7" x="30" y="33" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2025-09-02" data-count="11" x="30" y="46" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2025-09-03" data-count="0" x="30" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-09-04" data-count="13" x="30" y="72" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2025-09-05" data-count="0" x="30" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-09-06" data-count="5" x="30" y="98" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2025-09-07" data-count="5" x="43" y="20" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2025-09-08" data-count="24" x="43" y="33" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2025-09-09" data-count="19" x="43" y="46" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2025-09-10" data-count="24" x="43" y="59" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2025-09-11" data-count="2" x="43" y="72" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2025-09-12" data-count="2" x="43" y="85" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2025-09-13" data-count="0" x="43" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-09-14" data-count="0" x="56" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-09-15" data-count="3" x="56" y="33" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2025-09-16" data-count="1" x="56" y="46" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2025-09-17" data-count="0" x="56" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-09-18" data-count="0" x="56" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-09-19" data-count="0" x="56" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-09-20" data-count="0" x="56" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-09-21" data-count="0" x="69" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-09-22" data-count="0" x="69" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-09-23" data-count="0" x="69" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-09-24" data-count="0" x="69" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-09-25" data-count="0" x="69" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-09-26" data-count="0" x="69" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-09-27" data-count="10" x="69" y="98" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2025-09-28" data-count="0" x="82" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-09-29" data-count="0" x="82" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-09-30" data-count="0" x="82" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-01" data-count="37" x="82" y="59" width="10" height="10" rx="2" ry="2" fill="#30a14e"/><rect class="gh-contrib-cell" data-date="2025-10-02" data-count="18" x="82" y="72" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2025-10-03" data-count="1" x="82" y="85" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2025-10-04" data-count="5" x="82" y="98" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2025-10-05" data-count="1" x="95" y="20" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2025-10-06" data-count="0" x="95" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-07" data-count="0" x="95" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-08" data-count="0" x="95" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-09" data-count="0" x="95" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-10" data-count="0" x="95" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-11" data-count="0" x="95" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-12" data-count="0" x="108" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-13" data-count="0" x="108" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-14" data-count="0" x="108" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-15" data-count="0" x="108" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-16" data-count="0" x="108" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-17" data-count="0" x="108" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-18" data-count="0" x="108" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-19" data-count="0" x="121" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-20" data-count="0" x="121" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-21" data-count="0" x="121" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-22" data-count="3" x="121" y="59" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2025-10-23" data-count="0" x="121" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-24" data-count="0" x="121" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-25" data-count="0" x="121" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-26" data-count="0" x="134" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-27" data-count="0" x="134" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-28" data-count="0" x="134" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-29" data-count="0" x="134" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-30" data-count="0" x="134" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-10-31" data-count="0" x="134" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-01" data-count="0" x="134" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-02" data-count="0" x="147" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-03" data-count="0" x="147" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-04" data-count="9" x="147" y="46" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2025-11-05" data-count="2" x="147" y="59" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2025-11-06" data-count="0" x="147" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-07" data-count="0" x="147" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-08" data-count="0" x="147" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-09" data-count="0" x="160" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-10" data-count="0" x="160" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-11" data-count="0" x="160" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-12" data-count="0" x="160" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-13" data-count="0" x="160" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-14" data-count="0" x="160" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-15" data-count="0" x="160" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-16" data-count="0" x="173" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-17" data-count="0" x="173" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-18" data-count="0" x="173" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-19" data-count="0" x="173" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-20" data-count="0" x="173" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-21" data-count="0" x="173" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-22" data-count="0" x="173" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-23" data-count="0" x="186" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-24" data-count="0" x="186" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-25" data-count="0" x="186" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-26" data-count="0" x="186" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-27" data-count="0" x="186" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-28" data-count="0" x="186" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-29" data-count="0" x="186" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-11-30" data-count="0" x="199" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-01" data-count="0" x="199" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-02" data-count="0" x="199" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-03" data-count="0" x="199" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-04" data-count="0" x="199" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-05" data-count="0" x="199" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-06" data-count="0" x="199" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-07" data-count="0" x="212" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-08" data-count="0" x="212" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-09" data-count="0" x="212" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-10" data-count="0" x="212" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-11" data-count="0" x="212" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-12" data-count="0" x="212" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-13" data-count="0" x="212" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-14" data-count="0" x="225" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-15" data-count="0" x="225" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-16" data-count="0" x="225" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-17" data-count="0" x="225" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-18" data-count="0" x="225" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-19" data-count="0" x="225" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-20" data-count="0" x="225" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-21" data-count="0" x="238" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-22" data-count="0" x="238" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-23" data-count="0" x="238" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-24" data-count="0" x="238" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-25" data-count="0" x="238" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-26" data-count="0" x="238" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-27" data-count="0" x="238" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-28" data-count="0" x="251" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-29" data-count="0" x="251" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-30" data-count="0" x="251" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2025-12-31" data-count="0" x="251" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-01" data-count="0" x="251" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-02" data-count="0" x="251" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-03" data-count="0" x="251" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-04" data-count="0" x="264" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-05" data-count="0" x="264" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-06" data-count="0" x="264" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-07" data-count="0" x="264" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-08" data-count="0" x="264" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-09" data-count="0" x="264" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-10" data-count="0" x="264" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-11" data-count="0" x="277" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-12" data-count="0" x="277" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-13" data-count="0" x="277" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-14" data-count="0" x="277" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-15" data-count="0" x="277" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-16" data-count="0" x="277" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-17" data-count="0" x="277" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-18" data-count="0" x="290" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-19" data-count="0" x="290" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-20" data-count="0" x="290" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-21" data-count="0" x="290" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-22" data-count="0" x="290" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-23" data-count="0" x="290" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-24" data-count="0" x="290" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-25" data-count="0" x="303" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-26" data-count="0" x="303" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-27" data-count="0" x="303" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-28" data-count="0" x="303" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-29" data-count="0" x="303" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-30" data-count="0" x="303" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-01-31" data-count="0" x="303" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-01" data-count="0" x="316" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-02" data-count="4" x="316" y="33" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-02-03" data-count="0" x="316" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-04" data-count="0" x="316" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-05" data-count="0" x="316" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-06" data-count="0" x="316" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-07" data-count="0" x="316" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-08" data-count="0" x="329" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-09" data-count="0" x="329" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-10" data-count="0" x="329" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-11" data-count="0" x="329" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-12" data-count="0" x="329" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-13" data-count="0" x="329" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-14" data-count="0" x="329" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-15" data-count="0" x="342" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-16" data-count="0" x="342" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-17" data-count="0" x="342" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-18" data-count="0" x="342" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-19" data-count="0" x="342" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-20" data-count="0" x="342" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-21" data-count="0" x="342" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-22" data-count="0" x="355" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-23" data-count="0" x="355" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-24" data-count="0" x="355" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-25" data-count="0" x="355" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-26" data-count="0" x="355" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-27" data-count="0" x="355" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-02-28" data-count="0" x="355" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-03-01" data-count="0" x="368" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-03-02" data-count="0" x="368" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-03-03" data-count="0" x="368" y="46" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-03-04" data-count="0" x="368" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-03-05" data-count="0" x="368" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-03-06" data-count="0" x="368" y="85" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-03-07" data-count="0" x="368" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-03-08" data-count="0" x="381" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-03-09" data-count="0" x="381" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-03-10" data-count="4" x="381" y="46" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-03-11" data-count="0" x="381" y="59" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-03-12" data-count="0" x="381" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-03-13" data-count="8" x="381" y="85" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-03-14" data-count="0" x="381" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-03-15" data-count="0" x="394" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-03-16" data-count="0" x="394" y="33" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-03-17" data-count="1" x="394" y="46" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-03-18" data-count="2" x="394" y="59" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-03-19" data-count="0" x="394" y="72" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-03-20" data-count="9" x="394" y="85" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-03-21" data-count="0" x="394" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-03-22" data-count="3" x="407" y="20" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-03-23" data-count="20" x="407" y="33" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-03-24" data-count="8" x="407" y="46" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-03-25" data-count="9" x="407" y="59" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-03-26" data-count="18" x="407" y="72" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-03-27" data-count="17" x="407" y="85" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-03-28" data-count="4" x="407" y="98" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-03-29" data-count="10" x="420" y="20" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-03-30" data-count="9" x="420" y="33" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-03-31" data-count="9" x="420" y="46" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-01" data-count="14" x="420" y="59" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-04-02" data-count="12" x="420" y="72" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-03" data-count="7" x="420" y="85" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-04" data-count="8" x="420" y="98" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-05" data-count="0" x="433" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-04-06" data-count="20" x="433" y="33" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-04-07" data-count="11" x="433" y="46" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-08" data-count="5" x="433" y="59" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-09" data-count="12" x="433" y="72" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-10" data-count="9" x="433" y="85" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-11" data-count="10" x="433" y="98" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-12" data-count="0" x="446" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-04-13" data-count="4" x="446" y="33" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-14" data-count="8" x="446" y="46" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-15" data-count="6" x="446" y="59" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-16" data-count="21" x="446" y="72" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-04-17" data-count="11" x="446" y="85" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-18" data-count="11" x="446" y="98" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-19" data-count="11" x="459" y="20" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-20" data-count="2" x="459" y="33" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-21" data-count="11" x="459" y="46" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-22" data-count="9" x="459" y="59" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-23" data-count="1" x="459" y="72" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-24" data-count="8" x="459" y="85" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-25" data-count="4" x="459" y="98" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-26" data-count="11" x="472" y="20" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-27" data-count="13" x="472" y="33" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-28" data-count="16" x="472" y="46" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-04-29" data-count="6" x="472" y="59" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-04-30" data-count="4" x="472" y="72" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-05-01" data-count="18" x="472" y="85" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-05-02" data-count="9" x="472" y="98" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-05-03" data-count="27" x="485" y="20" width="10" height="10" rx="2" ry="2" fill="#30a14e"/><rect class="gh-contrib-cell" data-date="2026-05-04" data-count="11" x="485" y="33" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-05-05" data-count="13" x="485" y="46" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-05-06" data-count="13" x="485" y="59" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-05-07" data-count="15" x="485" y="72" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-05-08" data-count="34" x="485" y="85" width="10" height="10" rx="2" ry="2" fill="#30a14e"/><rect class="gh-contrib-cell" data-date="2026-05-09" data-count="10" x="485" y="98" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-05-10" data-count="1" x="498" y="20" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-05-11" data-count="16" x="498" y="33" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-05-12" data-count="22" x="498" y="46" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-05-13" data-count="22" x="498" y="59" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-05-14" data-count="21" x="498" y="72" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-05-15" data-count="16" x="498" y="85" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-05-16" data-count="30" x="498" y="98" width="10" height="10" rx="2" ry="2" fill="#30a14e"/><rect class="gh-contrib-cell" data-date="2026-05-17" data-count="20" x="511" y="20" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-05-18" data-count="34" x="511" y="33" width="10" height="10" rx="2" ry="2" fill="#30a14e"/><rect class="gh-contrib-cell" data-date="2026-05-19" data-count="11" x="511" y="46" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-05-20" data-count="23" x="511" y="59" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-05-21" data-count="44" x="511" y="72" width="10" height="10" rx="2" ry="2" fill="#216e39"/><rect class="gh-contrib-cell" data-date="2026-05-22" data-count="19" x="511" y="85" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-05-23" data-count="0" x="511" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-05-24" data-count="0" x="524" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-05-25" data-count="26" x="524" y="33" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-05-26" data-count="23" x="524" y="46" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-05-27" data-count="17" x="524" y="59" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-05-28" data-count="2" x="524" y="72" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-05-29" data-count="29" x="524" y="85" width="10" height="10" rx="2" ry="2" fill="#30a14e"/><rect class="gh-contrib-cell" data-date="2026-05-30" data-count="0" x="524" y="98" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-05-31" data-count="0" x="537" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-06-01" data-count="5" x="537" y="33" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-06-02" data-count="11" x="537" y="46" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-06-03" data-count="8" x="537" y="59" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-06-04" data-count="18" x="537" y="72" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-06-05" data-count="18" x="537" y="85" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-06-06" data-count="9" x="537" y="98" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-06-07" data-count="3" x="550" y="20" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-06-08" data-count="15" x="550" y="33" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-06-09" data-count="19" x="550" y="46" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-06-10" data-count="19" x="550" y="59" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-06-11" data-count="28" x="550" y="72" width="10" height="10" rx="2" ry="2" fill="#30a14e"/><rect class="gh-contrib-cell" data-date="2026-06-12" data-count="13" x="550" y="85" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-06-13" data-count="17" x="550" y="98" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-06-14" data-count="28" x="563" y="20" width="10" height="10" rx="2" ry="2" fill="#30a14e"/><rect class="gh-contrib-cell" data-date="2026-06-15" data-count="20" x="563" y="33" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-06-16" data-count="18" x="563" y="46" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-06-17" data-count="13" x="563" y="59" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-06-18" data-count="14" x="563" y="72" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-06-19" data-count="12" x="563" y="85" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-06-20" data-count="7" x="563" y="98" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-06-21" data-count="23" x="576" y="20" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-06-22" data-count="19" x="576" y="33" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-06-23" data-count="15" x="576" y="46" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-06-24" data-count="31" x="576" y="59" width="10" height="10" rx="2" ry="2" fill="#30a14e"/><rect class="gh-contrib-cell" data-date="2026-06-25" data-count="13" x="576" y="72" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-06-26" data-count="18" x="576" y="85" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-06-27" data-count="14" x="576" y="98" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-06-28" data-count="23" x="589" y="20" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-06-29" data-count="7" x="589" y="33" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-06-30" data-count="5" x="589" y="46" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-07-01" data-count="16" x="589" y="59" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-07-02" data-count="11" x="589" y="72" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-07-03" data-count="13" x="589" y="85" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-07-04" data-count="16" x="589" y="98" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-07-05" data-count="4" x="602" y="20" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-07-06" data-count="14" x="602" y="33" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-07-07" data-count="6" x="602" y="46" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-07-08" data-count="2" x="602" y="59" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-07-09" data-count="28" x="602" y="72" width="10" height="10" rx="2" ry="2" fill="#30a14e"/><rect class="gh-contrib-cell" data-date="2026-07-10" data-count="11" x="602" y="85" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-07-11" data-count="22" x="602" y="98" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-07-12" data-count="4" x="615" y="20" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-07-13" data-count="28" x="615" y="33" width="10" height="10" rx="2" ry="2" fill="#30a14e"/><rect class="gh-contrib-cell" data-date="2026-07-14" data-count="18" x="615" y="46" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-07-15" data-count="16" x="615" y="59" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-07-16" data-count="30" x="615" y="72" width="10" height="10" rx="2" ry="2" fill="#30a14e"/><rect class="gh-contrib-cell" data-date="2026-07-17" data-count="17" x="615" y="85" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-07-18" data-count="8" x="615" y="98" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-07-19" data-count="12" x="628" y="20" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-07-20" data-count="9" x="628" y="33" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-07-21" data-count="13" x="628" y="46" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-07-22" data-count="33" x="628" y="59" width="10" height="10" rx="2" ry="2" fill="#30a14e"/><rect class="gh-contrib-cell" data-date="2026-07-23" data-count="15" x="628" y="72" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-07-24" data-count="14" x="628" y="85" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-07-25" data-count="10" x="628" y="98" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-07-26" data-count="4" x="641" y="20" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-07-27" data-count="10" x="641" y="33" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-07-28" data-count="2" x="641" y="46" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-07-29" data-count="50" x="641" y="59" width="10" height="10" rx="2" ry="2" fill="#216e39"/><rect class="gh-contrib-cell" data-date="2026-07-30" data-count="47" x="641" y="72" width="10" height="10" rx="2" ry="2" fill="#216e39"/><rect class="gh-contrib-cell" data-date="2026-07-31" data-count="7" x="641" y="85" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-08-01" data-count="12" x="641" y="98" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-08-02" data-count="13" x="654" y="20" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-08-03" data-count="4" x="654" y="33" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-08-04" data-count="44" x="654" y="46" width="10" height="10" rx="2" ry="2" fill="#216e39"/><rect class="gh-contrib-cell" data-date="2026-08-05" data-count="15" x="654" y="59" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-08-06" data-count="27" x="654" y="72" width="10" height="10" rx="2" ry="2" fill="#30a14e"/><rect class="gh-contrib-cell" data-date="2026-08-07" data-count="15" x="654" y="85" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-08-08" data-count="22" x="654" y="98" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-08-09" data-count="33" x="667" y="20" width="10" height="10" rx="2" ry="2" fill="#30a14e"/><rect class="gh-contrib-cell" data-date="2026-08-10" data-count="9" x="667" y="33" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-08-11" data-count="3" x="667" y="46" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-08-12" data-count="22" x="667" y="59" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-08-13" data-count="69" x="667" y="72" width="10" height="10" rx="2" ry="2" fill="#216e39"/><rect class="gh-contrib-cell" data-date="2026-08-14" data-count="92" x="667" y="85" width="10" height="10" rx="2" ry="2" fill="#216e39"/><rect class="gh-contrib-cell" data-date="2026-08-15" data-count="33" x="667" y="98" width="10" height="10" rx="2" ry="2" fill="#30a14e"/><rect class="gh-contrib-cell" data-date="2026-08-16" data-count="19" x="680" y="20" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-08-17" data-count="26" x="680" y="33" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-08-18" data-count="21" x="680" y="46" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-08-19" data-count="12" x="680" y="59" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-08-20" data-count="9" x="680" y="72" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-08-21" data-count="69" x="680" y="85" width="10" height="10" rx="2" ry="2" fill="#216e39"/><rect class="gh-contrib-cell" data-date="2026-08-22" data-count="13" x="680" y="98" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-08-23" data-count="0" x="693" y="20" width="10" height="10" rx="2" ry="2" fill="#ebedf0"/><rect class="gh-contrib-cell" data-date="2026-08-24" data-count="3" x="693" y="33" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-08-25" data-count="23" x="693" y="46" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-08-26" data-count="26" x="693" y="59" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-08-27" data-count="4" x="693" y="72" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-08-28" data-count="9" x="693" y="85" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-08-29" data-count="25" x="693" y="98" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-08-30" data-count="12" x="706" y="20" width="10" height="10" rx="2" ry="2" fill="#9be9a8"/><rect class="gh-contrib-cell" data-date="2026-08-31" data-count="16" x="706" y="33" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-09-01" data-count="22" x="706" y="46" width="10" height="10" rx="2" ry="2" fill="#40c463"/><rect class="gh-contrib-cell" data-date="2026-09-02" data-count="52" x="706" y="59" width="10" height="10" rx="2" ry="2" fill="#216e39"/><rect class="gh-contrib-cell" data-date="2026-09-03" data-count="67" x="706" y="72" width="10" height="10" rx="2" ry="2" fill="#216e39"/><rect class="gh-contrib-cell" data-date="2026-09-04" data-count="34" x="706" y="85" width="10" height="10" rx="2" ry="2" fill="#30a14e"/></g>
+</svg>
+      </div>
+      <div id="gh-contrib-tooltip" class="gh-contrib-tooltip"></div>
+    </div>
+    <div class="gh-contrib-footer">
+      <span class="gh-legend-label">Less</span>
+      <span class="gh-legend-item" style="background:#ebedf0"></span>
+      <span class="gh-legend-item" style="background:#9be9a8"></span>
+      <span class="gh-legend-item" style="background:#40c463"></span>
+      <span class="gh-legend-item" style="background:#30a14e"></span>
+      <span class="gh-legend-item" style="background:#216e39"></span>
+      <span class="gh-legend-label">More</span>
+    </div>
+  </div>
+</div>
+
+<style>
+.gh-contrib-card {
+  max-width: 740px;
+  margin: 16px auto 0;
+  padding: 14px 18px 12px;
+  background: #ffffff;
+  border: 1px solid #e1e4e8;
+  border-radius: 8px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+  text-align: left;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  box-sizing: border-box;
+}
+.gh-contrib-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.gh-contrib-info a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #24292f;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+}
+.gh-contrib-info a:hover {
+  color: #0969da;
+}
+.gh-contrib-info i {
+  font-size: 16px;
+}
+.gh-contrib-info #gh-contrib-count {
+  font-weight: 700;
+  color: #1a7f37;
+}
+.gh-contrib-tabs {
+  display: inline-flex;
+  background: #f6f8fa;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid #d0d7de;
+}
+.gh-tab {
+  background: transparent;
+  border: none;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #57606a;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.gh-tab:hover {
+  color: #24292f;
+}
+.gh-tab.active {
+  background: #ffffff;
+  color: #24292f;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  font-weight: 600;
+}
+.gh-contrib-graph-wrapper {
+  position: relative;
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+.gh-contrib-graph {
+  min-width: 680px;
+}
+.gh-contrib-graph svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.gh-contrib-cell {
+  cursor: pointer;
+  transition: opacity 0.15s ease, stroke 0.15s ease;
+}
+.gh-contrib-cell:hover {
+  stroke: #1f2328;
+  stroke-width: 1px;
+}
+.gh-contrib-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  margin-top: 8px;
+  font-size: 11px;
+  color: #656d76;
+}
+.gh-legend-item {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  display: inline-block;
+}
+.gh-legend-label {
+  margin: 0 4px;
+}
+.gh-contrib-tooltip {
+  position: absolute;
+  display: none;
+  background: #24292f;
+  color: #ffffff;
+  padding: 4px 8px;
+  font-size: 11px;
+  border-radius: 4px;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 100;
+  transform: translate(-50%, -120%);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+.gh-contrib-tooltip::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  margin-left: -4px;
+  border-width: 4px;
+  border-style: solid;
+  border-color: #24292f transparent transparent transparent;
+}
+@media (max-width: 600px) {
+  .gh-contrib-card {
+    padding: 10px 12px;
+    margin: 12px 10px 0;
+  }
+}
+</style>
+
+<script>
+(function() {
+  const username = "lijianfeigeek";
+  const repo = "lijianfeigeek/Gridea";
+  const colors = ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"];
+  let globalData = null;
+  let siteData = null;
+  let currentView = 'global';
+
+  const countEl = document.getElementById('gh-contrib-count');
+  const labelEl = document.getElementById('gh-contrib-label');
+  const graphEl = document.getElementById('gh-contrib-graph');
+  const tooltipEl = document.getElementById('gh-contrib-tooltip');
+  const tabs = document.querySelectorAll('.gh-tab');
+
+  function bindTooltipEvents() {
+    if (!graphEl || !tooltipEl) return;
+    const cells = graphEl.querySelectorAll('.gh-contrib-cell');
+    cells.forEach(cell => {
+      cell.addEventListener('mouseenter', (e) => {
+        const date = cell.getAttribute('data-date');
+        const count = cell.getAttribute('data-count') || 0;
+        tooltipEl.textContent = count + ' contribution' + (count == 1 ? '' : 's') + ' on ' + date;
+        tooltipEl.style.display = 'block';
+        const rect = cell.getBoundingClientRect();
+        const parentRect = graphEl.parentElement.getBoundingClientRect();
+        tooltipEl.style.left = (rect.left - parentRect.left + rect.width / 2) + 'px';
+        tooltipEl.style.top = (rect.top - parentRect.top) + 'px';
+      });
+      cell.addEventListener('mouseleave', () => {
+        tooltipEl.style.display = 'none';
+      });
+    });
+  }
+
+  function renderSvg(contributions) {
+    if (!contributions || !contributions.length || !graphEl) return;
+    let rects = [];
+    let months = [];
+    let lastMonth = null;
+    let col = 0;
+
+    for (let i = 0; i < contributions.length; i++) {
+      const item = contributions[i];
+      const parts = item.date.split('-');
+      const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+      const day = dt.getDay(); // 0 = Sun
+      if (i > 0 && day === 0) col++;
+
+      const x = 30 + col * 13;
+      const y = 20 + day * 13;
+      const color = colors[Math.min(item.level || 0, 4)];
+      rects.push('<rect class="gh-contrib-cell" data-date="' + item.date + '" data-count="' + (item.count || 0) + '" x="' + x + '" y="' + y + '" width="10" height="10" rx="2" ry="2" fill="' + color + '"/>');
+
+      const monthNames = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+      const m = monthNames[dt.getMonth()];
+      if (m !== lastMonth && col < 52) {
+        lastMonth = m;
+        months.push('<text x="' + x + '" y="12" font-size="10" fill="#656d76" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">' + m + '</text>');
+      }
+    }
+
+    const totalWidth = 30 + (col + 1) * 13 + 6;
+    graphEl.innerHTML = '<svg viewBox="0 0 ' + totalWidth + ' 125" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg">' +
+      '<g class="months">' + months.join('') + '</g>' +
+      '<g class="days" font-size="9" fill="#656d76" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">' +
+        '<text x="5" y="42">Mon</text>' +
+        '<text x="5" y="68">Wed</text>' +
+        '<text x="5" y="94">Fri</text>' +
+      '</g>' +
+      '<g class="cells">' + rects.join('') + '</g>' +
+    '</svg>';
+
+    bindTooltipEvents();
+  }
+
+  async function loadGlobal() {
+    const cached = localStorage.getItem('gh_contribs_' + username);
+    if (cached) {
+      try {
+        const parsed = JSON.parse(cached);
+        if (Date.now() - parsed.timestamp < 3600000 && parsed.data) {
+          globalData = parsed.data;
+          if (currentView === 'global') updateView('global');
+        }
+      } catch (e) {}
+    }
+
+    try {
+      const res = await fetch('https://github-contributions-api.jogruber.de/v4/' + username + '?y=last');
+      if (res.ok) {
+        const data = await res.json();
+        globalData = data;
+        localStorage.setItem('gh_contribs_' + username, JSON.stringify({ timestamp: Date.now(), data }));
+        if (currentView === 'global') updateView('global');
+      }
+    } catch (err) {
+      console.warn('Failed to refresh GitHub contributions:', err);
+    }
+  }
+
+  async function loadSite() {
+    if (siteData) return;
+    try {
+      const res = await fetch('https://api.github.com/repos/' + repo + '/commits?per_page=100');
+      if (res.ok) {
+        const commits = await res.json();
+        const counts = {};
+        commits.forEach(c => {
+          if (c.commit && c.commit.author && c.commit.author.date) {
+            const d = c.commit.author.date.slice(0, 10);
+            counts[d] = (counts[d] || 0) + 1;
+          }
+        });
+
+        if (globalData && globalData.contributions) {
+          siteData = {
+            total: commits.length,
+            contributions: globalData.contributions.map(item => {
+              const c = counts[item.date] || 0;
+              let lvl = 0;
+              if (c >= 10) lvl = 4;
+              else if (c >= 5) lvl = 3;
+              else if (c >= 2) lvl = 2;
+              else if (c >= 1) lvl = 1;
+              return { date: item.date, count: c, level: lvl };
+            })
+          };
+          if (currentView === 'site') updateView('site');
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to load repo commits:', e);
+    }
+  }
+
+  function updateView(view) {
+    currentView = view;
+    tabs.forEach(t => t.classList.toggle('active', t.getAttribute('data-view') === view));
+    if (view === 'global') {
+      if (globalData) {
+        const total = (globalData.total && globalData.total.lastYear) || 2964;
+        countEl.textContent = total.toLocaleString();
+        labelEl.textContent = 'contributions in the last year';
+        renderSvg(globalData.contributions);
+      } else {
+        countEl.textContent = '2,964';
+        labelEl.textContent = 'contributions in the last year';
+      }
+    } else {
+      if (!siteData) {
+        countEl.textContent = '...';
+        labelEl.textContent = 'commits in ' + repo;
+        loadSite();
+      } else {
+        countEl.textContent = siteData.total.toLocaleString();
+        labelEl.textContent = 'recent commits in ' + repo;
+        renderSvg(siteData.contributions);
+      }
+    }
+  }
+
+  tabs.forEach(t => {
+    t.addEventListener('click', () => {
+      const target = t.getAttribute('data-view');
+      updateView(target);
+    });
+  });
+
+  // Initial event binding for pre-rendered SVG
+  bindTooltipEvents();
+  loadGlobal();
+})();
+</script>
+
+        <div class="post-detail">
+          <article class="post">
+            <h2 class="post-title">
+              把 USB 蜂窝模组直接接进 macOS：拆解 CellDock 的用户态 IOKit 驱动、动态声卡注入与 Go VoWiFi 跨域栈
+            </h2>
+            <div class="post-info">
+              <span>
+                2026-12-17
+              </span>
+              <span>
+                26 min read
+              </span>
+              
+                <a href="https://lijianfei.com/tag/macos/" class="post-tag">
+                  # macOS
+                </a>
+              
+                <a href="https://lijianfei.com/tag/swift/" class="post-tag">
+                  # Swift
+                </a>
+              
+                <a href="https://lijianfei.com/tag/iokit/" class="post-tag">
+                  # IOKit
+                </a>
+              
+                <a href="https://lijianfei.com/tag/vowifi/" class="post-tag">
+                  # VoWiFi
+                </a>
+              
+                <a href="https://lijianfei.com/tag/esim/" class="post-tag">
+                  # eSIM
+                </a>
+              
+                <a href="https://lijianfei.com/tag/socks5/" class="post-tag">
+                  # SOCKS5
+                </a>
+              
+                <a href="https://lijianfei.com/tag/kai-yuan-xiang-mu/" class="post-tag">
+                  # 开源项目
+                </a>
+              
+            </div>
+            
+              <img class="post-feature-image" src="https://lijianfei.com/post-images/celldock-for-mac-cellular-modem-usb-uac-vowifi-architecture.png" alt="把 USB 蜂窝模组直接接进 macOS：拆解 CellDock 的用户态 IOKit 驱动、动态声卡注入与 Go VoWiFi 跨域栈" fetchpriority="high">
+            
+            <div class="post-content-wrapper">
+              <div class="post-content">
+                <p>在 Mac 上折腾 USB 蜂窝上网卡（比如常见的 QDC507 随身 Wi-Fi/蜂窝模组）时，绝大多数开源工具要么只是包装了一层网页管理后台，要么在串口驱动、通话音频、多卡热插拔和系统默认路由冲突面前原地卡死。当我把 <strong>CellDock</strong>（<code>celldock/celldock-for-mac</code>）整座仓库拉到本地逐模块翻阅源码时，最让我意外的并不是它能“在菜单栏发短信、接电话、买 eSIM 套餐”，而是它为了绕开 macOS 与嵌入式模组固件之间的重重工程断层，硬生生在用户态搓出了一整套跨 Swift、C、ARMv7 Linux 内核模块与 Go 语言的“系统级硬件船坞”。</p>
+<p>从代码盘点来看，剔除上游 vendored 的 <code>lpac</code> 与 <code>vowifi-go</code> 依赖后，仓库手写代码依然高达 <strong>149 个核心源码文件、59,771 行 Swift 与 C 代码</strong>（加上 <code>Tests/</code> 下的 <strong>7,431 行测试</strong> 与 <code>module/</code> 下的 <strong>1,118 行模组侧 C 桥接程序</strong>）。它不仅用 <code>IOKit</code> 在用户态直接接管 USB Bulk 与 ADB 通道、免刷写动态 <code>insmod</code> 补齐模组声卡驱动，还把 <strong>Go 写的 VoWiFi IPsec/IKEv2 隧道</strong>、<strong><code>IP_BOUND_IF</code> 网卡绑定 SOCKS5 代理</strong>、<strong>绕过 ATS 的 eSIM 下载器</strong> 和 <strong>电信 CDMA 短信中心纠偏</strong> 全部装进了同一个经过叶证书固定验签的权限闭环里。</p>
+<!-- more -->
+<blockquote>
+<p>[!NOTE] 源码核验边界与版本锚点
+本文所有文件结构、代码行数、常量参数、协议契约与驱动加载逻辑，均直接核验自 <code>celldock/celldock-for-mac</code> 仓库源码（<code>Resources/Info.plist</code> 标注版本 <code>0.3.5 (134)</code>，最新提交 <code>7b408c9bf18c94967499b8a1422931ce2b36e54e</code>，时间 <code>2026-11-23 06:17:57 -0500</code>）及其仓库内的 <code>docs/MODULE-REPORT.md</code>、<code>docs/PRIVILEGED_HELPER_SECURITY.md</code> 与 <code>docs/LOCAL_CALL_API.md</code>。本文聚焦静态源码与协议栈架构剖析，未在本地连接实机 QDC507 硬件模组跑通实卡通话或 ePDG 联调。</p>
+</blockquote>
+<hr>
+<h2 id="一-工程全景-为什么一个-菜单栏插卡工具-需要四门语言协同">一、 工程全景：为什么一个“菜单栏插卡工具”需要四门语言协同？</h2>
+<p>先看清 CellDock 的整体模块切分。它是一个基于 SwiftPM（<code>Package.swift</code>，<code>swift-tools-version: 6.0</code>，最低支持 macOS 14.0）构建的多目标工程，同时打包了跨端嵌入式载荷与 Go 运行时：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">代码域 / 目标</th>
+<th style="text-align:left">目录与语言</th>
+<th style="text-align:left">核心文件与手写行数</th>
+<th style="text-align:left">工程职责与系统边界</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>宿主主程序</strong></td>
+<td style="text-align:left"><code>Sources/CellDock/</code>（Swift）</td>
+<td style="text-align:left"><strong>135</strong> 文件 / <strong>50,519</strong> 行</td>
+<td style="text-align:left">菜单栏交互、SMS PDU、CoreAudio 通话与 M4A 录音、SOCKS5 服务器、eSIM UI、Local Call API</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>特权网络助手</strong></td>
+<td style="text-align:left"><code>Sources/CellDockNetworkHelper/</code>（Swift）</td>
+<td style="text-align:left"><strong>4</strong> 文件 / <strong>1,274</strong> 行</td>
+<td style="text-align:left">以 <code>root</code> 身份驻留 LaunchDaemon，修改 <code>SCPreferences</code> 路由优先级并托管 VoWiFi 进程</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>跨域 IPC 契约</strong></td>
+<td style="text-align:left"><code>Sources/CellDockNetworkIPC/</code>（Swift）</td>
+<td style="text-align:left"><strong>2</strong> 文件 / <strong>365</strong> 行</td>
+<td style="text-align:left">共享请求编解码与 <code>CodeSigningPolicy</code> 证书叶指纹固定策略</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>USB 模组桥</strong></td>
+<td style="text-align:left"><code>Sources/CModemBridge/</code>（C）</td>
+<td style="text-align:left"><strong>2</strong> 文件 / <strong>1,936</strong> 行</td>
+<td style="text-align:left">基于 <code>IOKit</code> <code>IOUSBInterfaceInterface550</code> 直通 USB 接口 2（AT）与接口 1（语音）</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>CoreAudio UAC 桥</strong></td>
+<td style="text-align:left"><code>Sources/CUACProbe/</code>（C）</td>
+<td style="text-align:left"><strong>2</strong> 文件 / <strong>2,526</strong> 行</td>
+<td style="text-align:left">USB Audio 声卡绑定、IORegistry 祖先链核验、双 2048 帧无锁环形缓冲</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>eUICC / eSIM 桥</strong></td>
+<td style="text-align:left"><code>Sources/CEuiccCore/</code>（C）</td>
+<td style="text-align:left"><strong>2</strong> 桥接文件 / <strong>730</strong> 行</td>
+<td style="text-align:left">衔接 <code>Vendor/lpac</code>（v2.3.0）与 <code>AT+CCHO</code>/<code>CGLA</code> 逻辑通道，兼容 10 种 ISD-R AID</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>模组侧 ARM 载荷</strong></td>
+<td style="text-align:left"><code>module/celldock_pcm_bridge.c</code> + <code>.ko</code></td>
+<td style="text-align:left"><strong>1,118</strong> 行 C + 2 个 <code>.ko</code></td>
+<td style="text-align:left">运行在 QDC507 的 Linux 3.18.44 内，打通 AFE <code>hw:0,5/6</code> 与 <code>u_uac1</code> UAC 声卡</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>VoWiFi 隧道引擎</strong></td>
+<td style="text-align:left"><code>ThirdParty/vowifi-go/</code>（Go）</td>
+<td style="text-align:left">独立 Go 运行时二进制</td>
+<td style="text-align:left">打包为 <code>CellDockVoWiFiRuntime</code>，负责 SIM/ISIM AKA 驱动、IKEv2/SWu 与 TUN 数据面</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>排障探针与自测</strong></td>
+<td style="text-align:left"><code>DialProbe</code> / <code>SMSDeleteProbe</code> / <code>Tests/</code></td>
+<td style="text-align:left"><strong>12</strong> 文件 / <strong>9,852</strong> 行</td>
+<td style="text-align:left">独立拨号/删短信命令行探针与单元/生命周期自测套件</td>
+</tr>
+</tbody>
+</table>
+<p>顺带一提，我在 <code>scripts/build_app.sh</code> 与 <code>docs/PRIVILEGED_HELPER_SECURITY.md</code> 里还能看到这个项目清晰的演进脉络：它脱胎于作者早先参考 <code>moluncn/mavo</code> 设计的 <strong>MaVo</strong>（代码里仍保留了一次性的 <code>app.mavo.celldock.network.helper</code>、<code>MaVoNetworkHelper</code> 清理迁移与 <code>MAVOVOICEPKG</code> 载荷魔数），随后为了彻底剥离早期商业授权逻辑（<code>docs/PRIVILEGED_HELPER_SECURITY.md</code> 明确写明已移除商业许可证体系，仅保留非商业个人使用许可），才重构成了如今边界极其干净的 <strong>CellDock</strong>。</p>
+<hr>
+<h2 id="二-用户态-usb-总线接管与-qdc507-动态声卡注入-不刷机-不装串口驱动">二、 用户态 USB 总线接管与 QDC507 动态声卡注入：不刷机、不装串口驱动</h2>
+<p>把一块蜂窝模组插上 Mac 后，最容易踩的两个深坑是：<strong>第一，macOS 并没有原生串口驱动或者多个模组同时插拔时 <code>/dev/cu.*</code> 节点漂移混乱；第二，QDC507 原厂固件压根没有开出可用的 USB Audio（UAC）声卡，或者缺音频路由驱动，根本没法把 Mac 麦克风和扬声器接进 VoLTE 通话里。</strong></p>
+<p>CellDock 在 <code>CModemBridge</code>、<code>ADBModuleController</code> 与 <code>ModuleVoiceRuntime</code> 里给出了一套非常硬核的“<strong>用户态 USB 接管 + 运行时零刷写内核模块注入</strong>”方案。</p>
+<p><img src="https://lijianfei.com/post-images/celldock-usb-userspace-and-voice-architecture.svg" alt="CellDock 用户态 USB 总线直连与 QDC507 动态声卡注入架构"></p>
+<h3 id="1-用-iokit-直接操作-usb-bulk-端点-按-locationid-死锁多模组">1. 用 <code>IOKit</code> 直接操作 USB Bulk 端点，按 <code>locationID</code> 死锁多模组</h3>
+<p>打开 <code>Sources/CModemBridge/ModemBridge.c</code>（1,711 行），我发现 CellDock 根本不经过系统的 TTY 串口层，而是直接在 <code>IOServiceMatching(kIOUSBHostDeviceClassName)</code> 里按 VID/PID（<code>0x2C7C:0x0125</code>、<code>0x2C7C:0x0801</code>、<code>0x2CA3:0x4006</code>）扫描物理 USB 设备：</p>
+<ul>
+<li><strong>直接拿物理设备再找接口</strong>：注释里专门强调了一句实战踩坑经验——盘点设备时<strong>不能直接匹配 AT 接口，必须匹配物理 USB 设备节点</strong>，因为当第二块模组刚插入时，复合接口可能还在枚举或其中某个接口已被别的进程占用。</li>
+<li><strong>用户态 <code>IOUSBInterfaceInterface550</code> 读写</strong>：AT 控制口固定走接口 2（<code>CELLDOCK_AT_INTERFACE = 2</code>），直接向 Bulk IN 端点 <code>0x84</code> 和 Bulk OUT 端点 <code>0x03</code> 读写；读取采用 <code>200 ms</code> 切片超时循环，异步 URC 事件暂存在 <code>256 KiB</code> 的 <code>pending_events</code> 环形尾部缓冲中，保证业务 AT 指令响应不被主动上报的短信或来电打乱。</li>
+</ul>
+<h3 id="2-swift-纯手写-usb-adb-协议与-quectel-挑战应答密码破解">2. Swift 纯手写 USB ADB 协议与 Quectel 挑战应答密码破解</h3>
+<p>为了把声卡内核模块和 PCM 桥接程序送进 QDC507，CellDock 需要模组的 root ADB 通道（USB 接口 6）。一般工具会内嵌一个 <code>adb</code> 命令行二进制并起子进程调用，但那样既会产生端口冲突，又受制于本机环境变量。CellDock 直接在 <code>Sources/CellDock/ADBModuleController.swift</code>（636 行）里用 <strong>IOKit USB 接口手写了一整套原生 ADB Wire 协议栈</strong>（支持 <code>shell:</code>、<code>sync: SEND/DATA/DONE</code> 推文件与 <code>RECV</code> 拉日志）：</p>
+<ol>
+<li><strong>自动解决接口抢占</strong>：如果用户机器上本来就开着 Android Studio 或命令行 <code>adb</code> 守护进程占住了模组的 USB 接口 6，<code>USBInterfaceContentionResolver.swift</code> 会先调用 C 函数 <code>celldock_usb_interface_owner_process</code> 查出占用进程的 PID 与名称，依次发送 <code>NSRunningApplication.terminate()</code> → <code>forceTerminate()</code> → <code>SIGTERM</code> → <code>SIGKILL</code> 把接口抢回来（当然，若占用者就是自己则安全跳过）。</li>
+<li><strong>内建 Quectel ADB 挑战应答算法</strong>：很多模组开启 ADB 时会返回一个 8 位数字挑战码。<code>Sources/CellDock/QADBKeyDeriver.swift</code> 用 75 行 Swift 完整复现了标准 <code>$1$</code> MD5-crypt（1,000 轮迭代 + crypt Base64 字母表），以内置口令 <code>SH_adb_quectel</code> 为密码、8 位数字挑战码为盐，取前 15 个字符直接完成 Quectel 模组的 ADB 鉴权握手。</li>
+</ol>
+<h3 id="3-零刷写-boot-分区-动态-insmod-补齐-qdc507-的-armv7-声卡栈">3. 零刷写 <code>Boot</code> 分区：动态 <code>insmod</code> 补齐 QDC507 的 ARMv7 声卡栈</h3>
+<p>为什么 QDC507 原本不能直接通过 USB Audio 打电话？<code>docs/MODULE-REPORT.md</code> 写得一清二楚：原厂系统执行 <code>cat /proc/asound/cards</code> 显示 <code>--- no soundcards ---</code>，语音相关驱动原本是静态编进内核配置却没开启或缺少绑定。为了<strong>绝不刷写用户的 <code>boot</code>/MTD/EDL 分区</strong>（避免变砖风险），作者从 <code>quectel_eg25_kernel</code>（Linux <code>3.18.44</code> ARMv7，AOSP GCC 4.9）独立交叉编译了两个可加载内核模块，并塞进经过 SHA-256 校验的打包格式 <code>Resources/ModuleVoice.payload</code>（魔数为 <code>MAVOVOICEPKG</code>）：</p>
+<ul>
+<li><strong><code>qdc507_aprv3.ko</code>（36,648 字节）</strong>：提供 SMD 上的 APRv3 总线与厂商语音服务端点（导出 <code>apr_register</code>、<code>apr_send_pkt</code> 等 5 个核心符号）；</li>
+<li><strong><code>qdc507_afe.ko</code>（228,004 字节）</strong>：包含音频校准、ION 内存、Q6 AFE/DAI 与固定 7 链路（7-link）的自定义声卡胶水驱动。它专门修复了初版驱动在未绑定平台设备上触发 <code>fmt_single_name()</code> 空指针解引用的 Bug，显式绑定 <code>qcom,mdm9607-audio-tomtom</code> 设备树节点，并强行占住链路索引 5 与 6，确保稳定生成 <code>/dev/snd/pcmC0D5p</code>（仅回放）与 <code>/dev/snd/pcmC0D6c</code>（仅捕获）。</li>
+<li><strong>与旧版 GCC 工具链斗智斗勇的 <code>-fno-pic -fno-pie</code></strong>：Android GCC 4.9 默认生成位置无关代码（<code>R_ARM_GOT_*</code> 等重定位），但 Linux 3.18 的 ARM 内核模块加载器根本不认识这类重定位符号。编译脚本显式关闭 PIC/PIE 后，两个 <code>.ko</code> 才得以用 0 个未解析符号顺利 <code>insmod</code>。</li>
+</ul>
+<p>通话建立前，<code>ModuleVoiceRuntime.swift</code> 会先校对远端 <code>uname -r</code> 必须匹配 <code>3.18.44</code>，校验打包文件逐字节 SHA-256 后推入 <code>/tmp/celldock-call</code>，依次 <code>insmod</code> 后<strong>立即删除远端 <code>.ko</code> 临时文件</strong>；随后启动同样推上去的 C 程序 <code>celldock_pcm_bridge --voice-route-session</code>：</p>
+<ul>
+<li>值得一提的是，代码中原本还写了通过 <code>/dev/ttyGS0</code>（USB 接口 1）收发原始 8 kHz PCM 的备用方案，但在 <code>ModuleVoiceRuntime.startBridge()</code> 中被<strong>显式硬禁用</strong>（报错提示：“当前只允许已实机验证的 UAC 通话路径”）；</li>
+<li>实际启用的 <code>--voice-route-session</code> 模式会在模组侧向 <code>/run/voc_svr</code> 写入路由指令、打开 <code>/sys/class/android_usb/f_audio/audio_enable</code> 置 <code>1</code>，把模组伪装成一台标准的 <strong>8 kHz 单声道 USB Audio 声卡</strong>接入 macOS；</li>
+<li>停话清理时则尤为克制：脚本会对比 <code>/proc/$pid/stat</code> 的进程启动时间戳防止 PID 复用误杀，如果 helper 尚未自行退出，代码注释明确说明“<strong>为保留 mixer 状态回滚，绝不发送 <code>SIGKILL</code></strong>”，待其正常退出后再把 <code>audio_enable</code> 置 <code>0</code> 并向 <code>/run/voc_svr</code> 连续发送 <code>T</code> / <code>T</code> / <code>B</code> 指令彻底释放语音通道。</li>
+</ul>
+<h3 id="4-cuacprobe-c-与-voiceaudioservice-swift-coreaudio-线程的零阻塞与热拔出墓碑">4. <code>CUACProbe.c</code> 与 <code>VoiceAudioService.swift</code>：CoreAudio 线程的零阻塞与热拔出墓碑</h3>
+<p>在 Mac 侧，如果把 USB Audio（UAC）和 Mac 本机麦克风/扬声器直接硬拼在一起，最容易碰到两个致命问题：<strong>一是时钟漂移导致缓冲越积越大（延迟越来越高），二是通话中途突然把 USB 模组拔掉，CoreAudio 回调还在跑，App 直接崩溃。</strong></p>
+<p>我在 <code>Sources/CUACProbe/CUACProbe.c</code>（2,396 行）和 <code>Sources/CellDock/VoiceAudioService.swift</code>（1,035 行）里看到了非常教科书级别的音频防线：</p>
+<ol>
+<li><strong>IOKit 祖先节点物理绑定</strong>：<code>CUACProbe</code> 不仅按 <code>8000 Hz</code> 过滤音频设备，还会顺着 CoreAudio 设备 UID 反查 IORegistry 祖先链，确认它真实挂在当前目标模组的 <code>locationID</code> 下，防止双模组并发时把 A 卡的声音送进 B 卡。</li>
+<li><strong>双 2048 帧原子无锁环形缓冲 + 3200 帧水位丢弃</strong>：CoreAudio 的 <code>IOProc</code> 实时回调线程严禁加锁或做重采样，只负责和 <code>downlink_ring</code> / <code>uplink_ring</code>（C11 <code>_Atomic</code> 读写指针，各 2,048 帧）交换 S16LE 采样；Swift 侧的 <code>VoiceCaptureConditioner</code> 在发送队列里用 <code>80 Hz</code> 一阶高通滤除桌面低频嗡嗡声、再用两级 <code>3.4 kHz</code> 低通滤波防止降采样混叠；播放队列一旦检测到待播帧数超过 <code>maximumScheduledPlaybackFrames = 3_200</code>（相当于 400 ms），直接截断旧帧，避免微小的晶体时钟差拖垮通话实时性。</li>
+<li><strong>热拔出“墓碑保留（Retired UAC Tombstones）”</strong>：这是我在源码里看到的极精细的一个防御。当用户热拔出正在通话的 USB 模组时，macOS 的 <code>AudioDeviceStop</code> 可能会永久返回 <code>BadDevice</code> 错误，此时如果贸然 <code>free(probe)</code>，仍在飞行的 CoreAudio C 回调会瞬间踩空指针导致段错误。<code>VoiceAudioService</code> 专门在 <code>ioQueue</code> 维护了 <code>deferredUACCleanup</code> 队列轮询回调序列号确认静默；一旦确认对应的 USB 祖先节点在 IORegistry 中已彻底消失且回调不再递增，便将其移入 <code>retiredUACTombstones</code> <strong>终生保留不释放</strong>（单个结构体体积微小），换取新插入的物理模组可以立刻安全重建通道而永不崩溃。</li>
+</ol>
+<hr>
+<h2 id="三-跨域权限与网络栈-root-守护进程-vowifi-go-隧道与-ip_bound_if-代理隔离">三、 跨域权限与网络栈：Root 守护进程、<code>vowifi-go</code> 隧道与 <code>IP_BOUND_IF</code> 代理隔离</h2>
+<p>如果说 USB 接管和通话是 CellDock 的“下盘”，那么它的网络层（蜂窝优先路由、每模组独立 SOCKS5 代理、以及 Go 驱动的 VoWiFi）则是整座工程安全边界划分最严密的“中枢”。</p>
+<p><img src="https://lijianfei.com/post-images/celldock-vowifi-and-socks-egress-swimlane.svg" alt="CellDock 跨域权限隔离：Root 守护、Go VoWiFi 隧道与网卡绑定代理"></p>
+<h3 id="1-不走-smjobbless-盲信-用叶证书-sha-1-死锁特权-helper">1. 不走 <code>SMJobBless</code> 盲信，用叶证书 SHA-1 死锁特权 Helper</h3>
+<p>修改 macOS 系统网络服务顺序（<code>SCPreferences</code>）和创建 VoWiFi TUN 虚拟网卡都必须拥有 <code>root</code> 权限。CellDock 没有把整个 GUI 跑在特权下，而是拆出 <code>CellDockNetworkHelper</code>（驻留 <code>/Library/PrivilegedHelperTools/</code>，通过 LaunchDaemon 拉起）和 <code>CellDockVoWiFiRuntime</code>（编译自 Go 引擎）。</p>
+<p>在 <code>Sources/CellDock/NetworkHelperInstaller.swift</code> 与 <code>Sources/CellDockNetworkIPC/CodeSigningPolicy.swift</code> 中，它的权限安装与 XPC 鉴权边界几乎无懈可击：</p>
+<ul>
+<li><strong>强制固定不可篡改路径</strong>：App 必须从普通用户不可任意替换的 <code>/Applications/CellDock.app</code> 启动，否则直接拒绝发起管理员提权弹窗；</li>
+<li><strong>禁止 Ad-hoc 签名并锁死叶证书</strong>：<code>scripts/build_app.sh</code> 明令禁止 <code>-</code> 临时签名。安装前、提权脚本写入临时文件后、原子 <code>mv</code> 到 <code>/Library/...</code> 并剔除 <code>com.apple.quarantine</code> 属性后，都会用当前 App 的叶证书 SHA-1 指纹与目标 <code>identifier</code>（<code>app.celldock.mac.network.helper</code> / <code>app.celldock.mac.vowifi.runtime</code>）做 <code>--strict</code> 验签与 SHA-256 摘要比对；</li>
+<li><strong>Helper 侧反向核验调用者</strong>：<code>CellDockNetworkHelper</code> 收到 IPC 连接时，同样反向校验调用进程 UID、固定路径与相同叶证书，杜绝任意本机恶意进程借它篡改系统网关。</li>
+</ul>
+<h3 id="2-ecm-链路自愈与-幽灵网卡-清理">2. ECM 链路自愈与“幽灵网卡”清理</h3>
+<p>多个 USB 蜂窝模组插入 macOS 后，每次 USB 重新枚举都可能分配一个新的 BSD 网卡名（如 <code>en8</code>、<code>en11</code>），旧设备留下的网络服务会像“僵尸”一样残留在系统配置里，甚至把后来插上的备用模组挤到优先级后面。</p>
+<ul>
+<li><strong><code>RootNetworkMutator.swift</code>（716 行）</strong> 会在每次配置蜂窝网络时，借助持久化的 <code>serviceRecordsByLocation</code> 识别已经拔掉、且底层 BSD 接口在全系统已彻底消失的废弃模组服务，自动禁用并清理；而当系统全局只开启某一张卡为“蜂窝优先”时，它会记录修改前的 <code>originalOrder</code> 快照，关闭蜂窝优先后<strong>精准无损还原 Wi-Fi 原先的排位</strong>；而设成“保持连接”的模组虽然启用网卡、却排在非蜂窝接口之后，专供 SOCKS5 代理分流使用。</li>
+<li><strong><code>ModuleVoiceRuntime.recoverECMNetworkLink()</code></strong> 则体现了作者对嵌入式 Linux 网桥的深刻理解：在通过 ADB 恢复模组侧 <code>ecm0</code> / <code>bridge0</code>（<code>192.168.225.1/24</code> + <code>dnsmasq</code>）时，代码注释特意警告<strong>绝不能随便把健康的 <code>ecm0</code> 接口 down 掉再 up</strong>——因为那样不仅会逼着 macOS 丢弃现有 DHCP 租约，还会触发模组 Linux 网桥长达 <strong>15 秒的转发延迟（Forwarding Delay）</strong>，直接把偶发抖动恶化成无限重连死循环。因此代码对状态已是 <code>3</code>（Forwarding）的健康端口直接走快速放行通道。</li>
+</ul>
+<h3 id="3-ip_bound_if-物理网卡直绑的-socks5-代理与零掉线缓存">3. <code>IP_BOUND_IF</code> 物理网卡直绑的 SOCKS5 代理与零掉线缓存</h3>
+<p>很多用户买多张蜂窝卡接 Mac，就是为了让不同的爬虫、测试脚本或局域网设备各自走指定的 SIM 卡流量出口。<code>Sources/CellDock/BoundSocket.swift</code>（437 行）与 <code>SOCKSProxyServer.swift</code>（863 行）把这条数据面做得滴水不漏：</p>
+<ul>
+<li><strong>强制 <code>IP_BOUND_IF</code> / <code>IPV6_BOUND_IF</code>，绝不回退默认路由</strong>：所有向上游发起的 TCP 与 UDP Socket 必须通过 <code>BoundSocket</code> 唯一构造函数创建，在 <code>connect</code> 之前通过 <code>if_nametoindex(bsdName)</code> 查出该模组对应的 <code>enX</code> 索引并写入 <code>setsockopt(..., IP_BOUND_IF, ...)</code>。如果此时模组离线或绑定快照为空，<code>SOCKSProxyServer.accept</code> 会直接 <code>connection.cancel()</code>（Fail-Closed），<strong>宁可断连也绝不让流量偷偷泄漏到 Mac 的默认 Wi-Fi 上</strong>。</li>
+<li><strong>独立 DNS 解析与防全局线程池饿死</strong>：<code>SOCKSDNSResolver</code> 直接在绑定了同一 <code>IP_BOUND_IF</code> 的 UDP Socket 上构造并解析 DNS A/AAAA 报文（带 TTL 缓存），防止系统 <code>getaddrinfo</code> 走错 Wi-Fi DNS 导致 CDN 解析到错误出口；同时 <code>connectQueue</code> 限制最大并发 <code>32</code>，防止访问不可达主机时把系统全局 GCD 线程池拖死。</li>
+<li><strong><code>ModuleIdentityCache</code> 保活</strong>：SOCKS5 代理配置是按模组 IMEI 绑定的，而 IMEI 只能从 AT 串口读取。当发短信或 AT 通道偶发重连时，模组的 <code>ecm0</code> 数据网口其实一直健在。<code>ModuleIdentityCache.swift</code> 用 <code>(locationID, registryID) -&gt; IMEI</code> 缓存住当前物理枚举期间的身份映射——只要设备没被真正拔掉重新枚举，AT 通道重连绝不会打断任何一条正在传输的 SOCKS5 长连接。</li>
+</ul>
+<h3 id="4-把-go-vowifi-跑在-mac-上-同时把-sim-鉴权密钥死死锁在硬件卡内">4. 把 Go VoWiFi 跑在 Mac 上，同时把 SIM 鉴权密钥死死锁在硬件卡内</h3>
+<p>VoWiFi（Wi-Fi Calling）的核心难点在于：<strong>建立去往运营商 ePDG 的 IKEv2/SWu 加密隧道需要跑通 EAP-AKA / AKA' 鉴权，而鉴权根密钥（Ki/OPc）只存在于物理 SIM 或 eUICC 芯片内部，绝不能导出到电脑上。</strong></p>
+<p>CellDock 与独立 Go 项目 <code>boa-z/vowifi-go</code>（打包进应用的 <code>CellDockVoWiFiRuntime</code>）配合，设计了一条极漂亮的“<strong>计算在 Mac、鉴权不出卡</strong>”双向通道：</p>
+<ol>
+<li><strong>权限最小化的 <code>VoWiFiSIMBridge</code></strong>：由普通用户态的 CellDock App 在 <code>127.0.0.1</code> 随机端口起一个本地 TCP 监听，生成 32 位十六进制随机会话 Token 传给特权 Go 进程。Go 进程发起的每一条请求都必须带着正确 Token，且经过 <code>VoWiFiSIMBridge.isAllowed()</code> <strong>极严苛的正则表达式白名单</strong>审查——只放行 <code>AT+CIMI</code>、<code>AT+CGSN</code>、<code>AT+CPIN?</code> 以及 <code>AT+CCHO</code> / <code>AT+CCHC</code> / <code>AT+CGLA</code> / <code>AT+CSIM</code> / <code>AT+CRSM</code> 读卡与 APDU 透传命令。即便运行时被攻破，它也永远无法通过这个桥拨打电话、发短信或篡改基带射频参数。</li>
+<li><strong>数据面灵活穿透（直连或嵌套上游 SOCKS5）</strong>：<code>VoWiFiController</code> 会实时监听系统主网卡变化与模块配置；<code>vowifi-go</code> 在 Mac 侧拉起 MTU 为 <code>1,280</code> 的用户态 TUN 网卡与 IKEv2/SWu 隧道，既可以直接走当前 Wi-Fi 出站，也可以经由用户配置的上级 SOCKS5 代理中继（<code>SOCKSNATTTransport</code>）。不过注释中也诚实标明：<code>vowifi-go</code> 的 <code>SOCKSNATTTransport</code> 不会在原位重拨断开的底层关联，因此只要 Wi-Fi 切换或上级代理变动，<code>VoWiFiController</code> 就会果断把整个会话推倒重建，确保状态机与隧道绝对一致。</li>
+</ol>
+<hr>
+<h2 id="四-协议适配与安全纵深栈-从-esim-根证书绕行到电信老旧短信中心纠偏">四、 协议适配与安全纵深栈：从 eSIM 根证书绕行到电信老旧短信中心纠偏</h2>
+<p>把视角从底层驱动和网络隧道往上抬，CellDock 在协议兼容与本土化实操细节上的“老道”程度，同样超出了我对一般独立开源 Mac 工具的预期。</p>
+<p><img src="https://lijianfei.com/post-images/celldock-esim-and-local-api-security-layers.svg" alt="CellDock 协议适配与安全纵深栈：从本地 API 鉴权到 eSIM 根证书绕行"></p>
+<h3 id="1-esim-euicc-下载器-为什么不用-urlsession-要自己手写-tls-http-客户端">1. eSIM（eUICC）下载器：为什么不用 <code>URLSession</code>，要自己手写 TLS HTTP 客户端？</h3>
+<p>在 <code>Sources/CEuiccCore/CellDockEUICCBridge.c</code>（654 行）里，CellDock 静态链接了 <code>lpac v2.3.0</code> 的纯核心库 <code>euicc/</code>（LGPL-2.1-only）与 <code>cJSON</code>，把原本 <code>lpac</code> 依赖的 PC/SC 读卡器全部替换成了通过 <code>AT+CCHO</code> / <code>AT+CGLA</code> / <code>AT+CCHC</code> 向蜂窝模组卡槽发送 APDU 字节流，并且一口气内置了 <strong>10 种可插拔 eSIM 卡的厂商 ISD-R AID</strong>（除了 GSMA 标准 AID，还覆盖了 XeSIM、eSTK.me SE0/SE1/AUX、eSIM.me 两代、5ber、LinksField 以及 GlocalMe/Tianyu 变体）。</p>
+<p>但最让我拍案叫绝的坑点在 <code>Sources/CellDock/EUICCHTTPSClient.swift</code>（263 行）与 <code>EUICCServerTrust.swift</code>（69 行）：</p>
+<ul>
+<li><strong>痛点</strong>：运营商的 SM-DP+ 服务器（ES9+ 接口）发出的 TLS 证书往往不是浏览器信任的公共 CA 签发的，而是直接由 <strong>GSMA RSP2 Root CI</strong> 根证书签发。在 macOS 上，<code>URLSession</code> 受制于 App Transport Security（ATS），<strong>哪怕你在 Delegate 里放行了自签根，系统底层依然会拦截拒绝！</strong></li>
+<li><strong>解法</strong>：CellDock 放弃 <code>URLSession</code>，直接用 <code>Network.framework</code>（<code>NWConnection</code> + <code>NWProtocolTLS.Options</code>）手写了一个极简的 HTTP/1.1 POST 客户端（限制响应头 64 KiB、响应体 8 MiB），在 <code>sec_protocol_options_set_verify_block</code> 回调中先用系统信任库校验，不通过再无缝回退到代码里内嵌的 <strong>GSMA RSP2 Root CI1 生产根证书</strong>（有效期至 2052 年，SKI <code>81370F5125D0B1D408D4C3B232E6D25E795BEBFB</code>，与 ChromiumOS Hermes 一致），同时<strong>保留完整的主机名、有效期与证书链校验</strong>。这就既解决了苹果生态下下载 eSIM 套餐频繁 TLS 报错的顽疾，又绝不裸奔关闭 TLS 校验。</li>
+</ul>
+<h3 id="2-短信-pdu-12-小时滑窗重组与-中国电信-cdma-短信中心-实机踩坑">2. 短信 PDU 12 小时滑窗重组与“中国电信 CDMA 短信中心”实机踩坑</h3>
+<p>短信模块在 <code>SMSPDUDecoder.swift</code>、<code>SMSPDUEncoder.swift</code> 和 <code>SMSServiceCenterAdvisor.swift</code> 中有两处非常扎实的工程设计：</p>
+<ul>
+<li><strong>长短信跨时间聚类</strong>：运营商拆分的分段长短信（Concatenated SMS）使用 8 位或 16 位参考号（Reference ID），如果某天模组存储里积攒了半个月前同一发件人恰好重用同一个 8 位参考号的旧长短信，直接按 <code>(发件人, 参考号, 总段数, DCS)</code> 分组就会拼出“穿越串台”的乱码。<code>SMSPDUDecoder.assemble</code> 在分组之后额外按时间戳排序并执行 <strong>12 小时滑窗聚类</strong>（同一簇内序号不重复且时间间隔 <code>&lt;= 12 小时</code>），彻底根除了长短信参考号回绕串台。</li>
+<li><strong>专治中国电信“发短信成功却永远收不到”的隐藏暗坑</strong>：就在最新几次提交（PR <code>#27</code>）里，开发者修掉了一个国内玩家用 LTE 模组插电信卡时极其隐蔽的坑——很多早期或保留了旧配置的电信 SIM 卡，卡内 <code>AT+CSCA</code> 依然写着 CDMA 时代的区域短信中心号码（<code>+8613334113200</code>、<code>+8613344181200</code>、<code>+8613334262200</code>）。手机没问题是因为手机基带配置覆盖了卡内参数，但插进 QDC507 跑在 LTE 网络下时，模组发短信会返回 <code>+CMGS</code> 成功回执，对方却石沉大海。<code>SMSServiceCenterAdvisor</code> 通过识别 IMSI 前 5 位（<code>46003</code> / <code>46005</code> / <code>46011</code>）和旧 SMSC 号码，会自动提示用户是否一键写入电信对应的 LTE 网关短信中心（<code>+316540942002</code> / <code>001</code> / <code>000</code>）——而且出于克制，<strong>修改前必须先弹窗询问确认，绝不私自篡改 SIM 卡写入状态</strong>。</li>
+<li><strong>安全可审计的短信转发</strong>：收到新短信（含自动提取验证码）后，可按开关并发推送至 <strong>Bark、飞书自定义机器人或钉钉自定义机器人</strong>，所有 Webhook 地址与 HMAC-SHA256 加签密钥全部落入 macOS 钥匙串（Keychain），不在明文配置文件里裸存。</li>
+</ul>
+<h3 id="3-local-call-api-给本机自动化脚本-甚至-ai-agent-留一扇带锁的门">3. Local Call API：给本机自动化脚本（甚至 AI Agent）留一扇带锁的门</h3>
+<p>如果你想让本机上的自动化脚本或语音助手通过 CellDock 自动拨号、接听或查通话状态，<code>Settings → Cellular &amp; Communications → Local call API</code> 默认关闭，开启后在 <code>127.0.0.1:7576</code> 提供基于 Keychain Bearer Token 的轻量 HTTP 控制面（<code>Sources/CellDock/LocalCallAPIServer.swift</code> 与 <code>docs/LOCAL_CALL_API.md</code>）：</p>
+<ul>
+<li><strong>防越权与防滥用边界</strong>：严格拒绝非 <code>127.0.0.1</code> Host 与浏览器 Origin（不支持 CORS）；请求头上限 8 KiB、请求体上限 4 KiB、上传超时 5 秒、操作超时 90 秒、并发上限 16 连接；拨号号码过滤仅允许 <code>+</code> 开头加数字（最多 32 位），<strong>彻底屏蔽 AT 指令、USSD 代码与分机号后拨序列</strong>。</li>
+<li><strong>诚实暴露挂断证据链（<code>lastEndReason</code>）</strong>：<code>LocalCallAPI</code> 并不对调制解调器的结果做“臆测”。例如当基带只返回通用 <code>NO CARRIER</code> 或轮询发现通话列表变空时，界面虽然按惯例显示对方挂断，但 API 严格返回 <code>lastEndReason: &quot;unknown&quot;</code> 与原始证据 <code>{&quot;source&quot;: &quot;modemResultCode&quot;, &quot;code&quot;: &quot;NO CARRIER&quot;}</code>（明确区分已确认的 <code>localHangup</code>、<code>busy</code>、<code>noAnswer</code>、<code>noDialTone</code>、<code>deviceDisconnected</code> 与 <code>failed</code>），且<strong>迟到的通用释放信号绝不允许覆盖已经确认的本地挂断或 <code>NO ANSWER</code> 结论</strong>。同时文档也给出一条非常清醒的操作警告：<strong>超时后绝不要盲目自动重试 <code>/api/calls/dial</code></strong>，因为基带可能已经把电话拨出去了，必须先查 <code>/api/calls/status</code> 对账。</li>
+</ul>
+<hr>
+<h2 id="五-冷静评估-硬核工程之外-它当前的边界与适用前提">五、 冷静评估：硬核工程之外，它当前的边界与适用前提</h2>
+<p>把 6 万行代码和构建脚本从头捋到尾，我能强烈感受到作者在写一套“真正能每天插在 Mac 上当主力备用机用”的工具，而不是玩具 Demo。不过，在决定拿它装进自己主力机之前，有四个工程现状与边界必须提前看清：</p>
+<blockquote>
+<p>[!IMPORTANT] 许可边界与实机前提清单</p>
+<ol>
+<li><strong>非商业使用许可（非传统 OSI 开源协议）</strong>：根目录 <code>LICENSE</code> 明确为 <strong>CellDock 非商业使用许可协议</strong>——个人与非商业用途可免费使用、修改与分发，<strong>明确禁止任何形式的商业使用、转售、集成到商业服务或用于企业机构经营活动</strong>；同时它静态链接了 LGPL-2.1-only 的 <code>lpac/libeuicc</code> 并随安装包附带 GPL-2.0 的两个 Linux 内核模块，若二次分发二进制产物须遵守对应的静态重链接与源码披露义务。</li>
+<li><strong>硬件与内核版本强绑定</strong>：<code>CModemBridge.c</code> 当前的设备发现白名单锁死了三组 USB VID/PID（<code>0x2C7C:0x0125</code>、<code>0x2C7C:0x0801</code>、<code>0x2CA3:0x4006</code>），且动态语音内核模块严格校验 QDC507 模组内核必须为 <code>3.18.44</code>（同时保留了仅限有证书签名的发布构建、<code>scripts/build_app.sh</code> 拒签 Ad-hoc，否则 Keychain 连续性与 Helper 证书固定全部失效）。</li>
+<li><strong>VoWiFi 仍依赖上游 Go 运行时成熟度</strong>：<code>ThirdParty/vowifi-go/README.md</code> 坦诚说明 <code>vowifi-go</code> 仍处于活跃演进阶段，完整的 SIP 事务定时器状态机与部分运营商定制兼容仍在持续补齐中，且切换网络时必须整套推倒重连。</li>
+<li><strong>不暴露音频 PCM 流给本地 API</strong>：<code>127.0.0.1:7576</code> 的 Local Call API 纯粹是控制面（拨号/接听/挂断/状态），双向语音仍然走 Mac 自己的麦克风与扬声器（或系统的 CoreAudio 虚拟声卡路由），并不直接通过 HTTP 推流 PCM 或注入 TTS。</li>
+</ol>
+</blockquote>
+<p>即便带着这些硬性硬件与许可约束，<strong>CellDock</strong> 依然是目前 macOS 开源生态里极其罕见的“垂直全栈硬核范本”：从 <code>IOKit</code> 裸 Bulk 端点、ARMv7 <code>3.18.44</code> 零刷机 <code>.ko</code> 热注入、CoreAudio 热拔出防崩墓碑，到 <code>IP_BOUND_IF</code> 防漏网 SOCKS5、跨进程 <code>VoWiFiSIMBridge</code> 最小权限白名单、再到绕开 ATS 的 <code>Network.framework</code> eSIM 客户端，每一层都踩在真实系统工程的痛点上。如果你正在研究 macOS USB 硬件开发、CoreAudio 实时桥接或者 VoWiFi/eSIM 协议栈，这个仓库的源码值得你花一整个下午逐行精读。</p>
+<hr>
+<h2 id="原文链接与参考资料">原文链接与参考资料</h2>
+<ul>
+<li><strong>CellDock 官方仓库</strong>：<a href="https://github.com/celldock/celldock-for-mac">celldock/celldock-for-mac - GitHub</a></li>
+<li><strong>特权 Helper 安全边界说明</strong>：<a href="https://github.com/celldock/celldock-for-mac/blob/main/docs/PRIVILEGED_HELPER_SECURITY.md">PRIVILEGED_HELPER_SECURITY.md - CellDock</a></li>
+<li><strong>本地通话自动化 API 文档</strong>：<a href="https://github.com/celldock/celldock-for-mac/blob/main/docs/LOCAL_CALL_API.md">LOCAL_CALL_API.md - CellDock</a></li>
+<li><strong>QDC507 可加载 APRv3/AFE 声卡模块构建报告</strong>：<a href="https://github.com/celldock/celldock-for-mac/blob/main/docs/MODULE-REPORT.md">MODULE-REPORT.md - CellDock</a></li>
+<li><strong>VoWiFi Go 运行时参考实现</strong>：<a href="https://github.com/boa-z/vowifi-go">boa-z/vowifi-go - GitHub</a></li>
+<li><strong>上游参考项目致谢</strong>：<a href="https://github.com/moluncn/mavo">moluncn/mavo - GitHub</a></li>
+<li><strong>eUICC 核心库与内核上游</strong>：<a href="https://github.com/estkme-group/lpac">estkme-group/lpac</a> · <a href="https://github.com/the-modem-distro/quectel_eg25_kernel">the-modem-distro/quectel_eg25_kernel</a></li>
+</ul>
+
+              </div>
+              <div class="toc-container">
+                <ul class="markdownIt-TOC">
+<li class="toc-level-2"><a href="#一-工程全景-为什么一个-菜单栏插卡工具-需要四门语言协同">一、 工程全景：为什么一个“菜单栏插卡工具”需要四门语言协同？</a></li>
+<li class="toc-level-2"><a href="#二-用户态-usb-总线接管与-qdc507-动态声卡注入-不刷机-不装串口驱动">二、 用户态 USB 总线接管与 QDC507 动态声卡注入：不刷机、不装串口驱动</a></li>
+<li class="toc-level-3"><a href="#1-用-iokit-直接操作-usb-bulk-端点-按-locationid-死锁多模组">1. 用 IOKit 直接操作 USB Bulk 端点，按 locationID 死锁多模组</a></li>
+<li class="toc-level-3"><a href="#2-swift-纯手写-usb-adb-协议与-quectel-挑战应答密码破解">2. Swift 纯手写 USB ADB 协议与 Quectel 挑战应答密码破解</a></li>
+<li class="toc-level-3"><a href="#3-零刷写-boot-分区-动态-insmod-补齐-qdc507-的-armv7-声卡栈">3. 零刷写 Boot 分区：动态 insmod 补齐 QDC507 的 ARMv7 声卡栈</a></li>
+<li class="toc-level-3"><a href="#4-cuacprobe-c-与-voiceaudioservice-swift-coreaudio-线程的零阻塞与热拔出墓碑">4. CUACProbe.c 与 VoiceAudioService.swift：CoreAudio 线程的零阻塞与热拔出墓碑</a></li>
+<li class="toc-level-2"><a href="#三-跨域权限与网络栈-root-守护进程-vowifi-go-隧道与-ip_bound_if-代理隔离">三、 跨域权限与网络栈：Root 守护进程、vowifi-go 隧道与 IP_BOUND_IF 代理隔离</a></li>
+<li class="toc-level-3"><a href="#1-不走-smjobbless-盲信-用叶证书-sha-1-死锁特权-helper">1. 不走 SMJobBless 盲信，用叶证书 SHA-1 死锁特权 Helper</a></li>
+<li class="toc-level-3"><a href="#2-ecm-链路自愈与-幽灵网卡-清理">2. ECM 链路自愈与“幽灵网卡”清理</a></li>
+<li class="toc-level-3"><a href="#3-ip_bound_if-物理网卡直绑的-socks5-代理与零掉线缓存">3. IP_BOUND_IF 物理网卡直绑的 SOCKS5 代理与零掉线缓存</a></li>
+<li class="toc-level-3"><a href="#4-把-go-vowifi-跑在-mac-上-同时把-sim-鉴权密钥死死锁在硬件卡内">4. 把 Go VoWiFi 跑在 Mac 上，同时把 SIM 鉴权密钥死死锁在硬件卡内</a></li>
+<li class="toc-level-2"><a href="#四-协议适配与安全纵深栈-从-esim-根证书绕行到电信老旧短信中心纠偏">四、 协议适配与安全纵深栈：从 eSIM 根证书绕行到电信老旧短信中心纠偏</a></li>
+<li class="toc-level-3"><a href="#1-esim-euicc-下载器-为什么不用-urlsession-要自己手写-tls-http-客户端">1. eSIM（eUICC）下载器：为什么不用 URLSession，要自己手写 TLS HTTP 客户端？</a></li>
+<li class="toc-level-3"><a href="#2-短信-pdu-12-小时滑窗重组与-中国电信-cdma-短信中心-实机踩坑">2. 短信 PDU 12 小时滑窗重组与“中国电信 CDMA 短信中心”实机踩坑</a></li>
+<li class="toc-level-3"><a href="#3-local-call-api-给本机自动化脚本-甚至-ai-agent-留一扇带锁的门">3. Local Call API：给本机自动化脚本（甚至 AI Agent）留一扇带锁的门</a></li>
+<li class="toc-level-2"><a href="#五-冷静评估-硬核工程之外-它当前的边界与适用前提">五、 冷静评估：硬核工程之外，它当前的边界与适用前提</a></li>
+<li class="toc-level-2"><a href="#原文链接与参考资料">原文链接与参考资料</a></li>
+</ul>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        
+          <div class="next-post">
+            <div class="next">下一篇</div>
+            <a href="https://lijianfei.com/post/freefall-open-source-voice-screen-agent-architecture/">
+              <h3 class="post-title">
+                流式逐行落子、六块时钟压延迟与密码框故障即屏蔽：开源桌面 Agent Freefall 的跨端工程解剖
+              </h3>
+            </a>
+          </div>
+        
+
+        
+
+        <div class="site-footer">
+  Powered by <a href="https://github.com/getgridea/gridea" target="_blank">Gridea</a>
+  <a class="rss" href="https://lijianfei.com/atom.xml" target="_blank">
+    <i class="ri-rss-line"></i> RSS
+  </a>
+</div>
+
+      </div>
+    </div>
+
+    <script>
+      hljs.initHighlightingOnLoad()
+
+      function initMermaid() {
+        const mermaidElements = document.querySelectorAll("pre code.language-mermaid");
+        if (mermaidElements.length > 0) {
+          const containers = [];
+          mermaidElements.forEach((el) => {
+            const pre = el.parentElement;
+            let code = el.textContent;
+            // 自动容错清洗 Mermaid 语法转义噪音（如非法转义引号、HTML 实体分号截断、subgraph 格式异常、边标签未加双引号等）
+            code = code.replace(/\\"/g, '"')
+                       .replace(/&lt;/g, '<')
+                       .replace(/&gt;/g, '>')
+                       .replace(/&amp;/g, '&')
+                       .replace(/subgraph\s+([A-Za-z0-9_]+)\[\\?"/g, 'subgraph $1 ["')
+                       .replace(/subgraph\s+([A-Za-z0-9_]+)\[/g, 'subgraph $1 [')
+                       .replace(/\[\\?"/g, '["')
+                       .replace(/\\?"]/g, '"]')
+                       .replace(/-\.->\|/g, '-->|')
+                       .replace(/((?:--[->]|==>)\s*)\|([^|\n]+)\|/g, (m, arrow, label) => `${arrow}|${label.replace(/[()\/\\"'\[\]{}]/g, ' ').replace(/\s+/g, ' ').trim()}|`);
+            const container = document.createElement("div");
+            container.className = "mermaid";
+            container.textContent = code;
+            pre.parentNode.replaceChild(container, pre);
+            containers.push(container);
+          });
+
+          const script = document.createElement("script");
+          script.src = "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js";
+          script.onload = async function () {
+            mermaid.initialize({
+              startOnLoad: false,
+              theme: 'default',
+              securityLevel: 'loose',
+              fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif',
+              xyChart: {
+                width: 900,
+                height: 420,
+                xAxis: {
+                  labelFontSize: 13,
+                  labelPadding: 8
+                },
+                yAxis: {
+                  labelFontSize: 13
+                }
+              },
+              themeVariables: {
+                xyChart: {
+                  plotColorPalette: '#3b82f6, #10b981, #f59e0b, #8b5cf6, #ef4444'
+                }
+              }
+            });
+            try {
+              await mermaid.run({ nodes: containers, suppressErrors: true });
+            } catch (err) {
+              console.error("Mermaid run error:", err);
+            }
+          };
+          document.body.appendChild(script);
+        }
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", initMermaid);
+      } else {
+        initMermaid();
+      }
+
+      let mainNavLinks = document.querySelectorAll(".markdownIt-TOC a");
+
+      // This should probably be throttled.
+      // Especially because it triggers during smooth scrolling.
+      // https://lodash.com/docs/4.17.10#throttle
+      // You could do like...
+      // window.addEventListener("scroll", () => {
+      //    _.throttle(doThatStuff, 100);
+      // });
+      // Only not doing it here to keep this Pen dependency-free.
+
+      window.addEventListener("scroll", event => {
+        let fromTop = window.scrollY;
+
+        mainNavLinks.forEach((link, index) => {
+          let section = document.getElementById(decodeURI(link.hash).substring(1));
+          let nextSection = null
+          if (mainNavLinks[index + 1]) {
+            nextSection = document.getElementById(decodeURI(mainNavLinks[index + 1].hash).substring(1));
+          }
+          if (section.offsetTop <= fromTop) {
+            if (nextSection) {
+              if (nextSection.offsetTop > fromTop) {
+                link.classList.add("current");
+              } else {
+                link.classList.remove("current");    
+              }
+            } else {
+              link.classList.add("current");
+            }
+          } else {
+            link.classList.remove("current");
+          }
+        });
+      });
+
+      function initAlerts() {
+        const blockquotes = document.querySelectorAll(".post-content blockquote");
+        const alertTypes = {
+          NOTE: { title: "Note", icon: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm8-6.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM6.5 7.75A.75.75 0 0 1 7.25 7h1a.75.75 0 0 1 .75.75v2.75h.25a.75.75 0 0 1 0 1.5h-2a.75.75 0 0 1 0-1.5h.25v-2h-.25a.75.75 0 0 1-.75-.75ZM8 6a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"></path></svg>' },
+          TIP: { title: "Tip", icon: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M8 1.5c-2.363 0-4 1.69-4 3.75 0 .984.424 1.625.984 2.304l.214.253c.223.264.47.556.673.848.284.411.537.896.621 1.49a.75.75 0 0 1-1.484.211c-.04-.282-.163-.547-.37-.847a8.456 8.456 0 0 0-.542-.68c-.084-.1-.173-.205-.268-.32C3.201 7.75 2.5 6.766 2.5 5.25 2.5 2.31 4.863 0 8 0s5.5 2.31 5.5 5.25c0 1.516-.701 2.5-1.328 3.259-.095.115-.184.22-.268.319-.18.213-.362.43-.542.681-.207.3-.33.565-.37.847a.751.751 0 0 1-1.485-.212c.084-.593.337-1.078.621-1.489.203-.292.45-.584.673-.848.075-.088.147-.173.213-.253.561-.679.985-1.32.985-2.304 0-2.06-1.637-3.75-4-3.75ZM5.75 12h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1 0-1.5ZM6.5 15h3a.75.75 0 0 1 0 1.5h-3a.75.75 0 0 1 0-1.5Z"></path></svg>' },
+          IMPORTANT: { title: "Important", icon: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M0 1.75C0 .784.784 0 1.75 0h12.5C15.216 0 16 .784 16 1.75v9.5A1.75 1.75 0 0 1 14.25 13H8.06l-2.573 2.573A1.458 1.458 0 0 1 3 14.543V13H1.75A1.75 1.75 0 0 1 0 11.25Zm1.75-.25a.25.25 0 0 0-.25.25v9.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h6.5a.25.25 0 0 0 .25-.25v-9.5a.25.25 0 0 0-.25-.25Zm7 2.25v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 9a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z"></path></svg>' },
+          WARNING: { title: "Warning", icon: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M6.457 1.047c.659-1.234 2.427-1.234 3.086 0l6.082 11.378A1.75 1.75 0 0 1 14.082 15H1.918a1.75 1.75 0 0 1-1.543-2.575Zm1.763.707a.25.25 0 0 0-.44 0L1.698 13.132a.25.25 0 0 0 .22.368h12.164a.25.25 0 0 0 .22-.368Zm.53 3.996v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 11a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z"></path></svg>' },
+          CAUTION: { title: "Caution", icon: '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M4.47.22A.749.749 0 0 1 5 0h6c.199 0 .389.079.53.22l4.25 4.25c.141.14.22.331.22.53v6c0 .199-.079.389-.22.53l-4.25 4.25a.749.749 0 0 1-.53.22H5a.749.749 0 0 1-.53-.22L.22 11.75A.749.749 0 0 1 0 11.22v-6c0-.199.079-.389.22-.53Zm.84 1.28L1.5 5.31v5.38l3.81 3.81h5.38l3.81-3.81V5.31L10.69 1.5ZM8 4a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 8 4Zm0 8a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"></path></svg>' }
+        };
+
+        blockquotes.forEach(bq => {
+          const firstP = bq.querySelector("p");
+          if (!firstP) return;
+          const match = firstP.innerHTML.match(/^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]([^\n<]*)(?:\s*<br\s*\/?>)?/i);
+          if (match) {
+            const type = match[1].toUpperCase();
+            const customTitle = match[2].trim();
+            const config = alertTypes[type];
+            if (!config) return;
+
+            firstP.innerHTML = firstP.innerHTML.replace(/^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][^\n<]*(?:\s*<br\s*\/?>)?\s*/i, "");
+            if (firstP.innerHTML.trim() === "") {
+              firstP.remove();
+            }
+            bq.classList.add("markdown-alert", "markdown-alert-" + type.toLowerCase());
+
+            const header = document.createElement("div");
+            header.className = "markdown-alert-title";
+            const displayTitle = customTitle ? customTitle : config.title;
+            header.innerHTML = config.icon + "<span>" + displayTitle + "</span>";
+            bq.insertBefore(header, bq.firstChild);
+          }
+        });
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", initAlerts);
+      } else {
+        initAlerts();
+      }
+
+      document.addEventListener("DOMContentLoaded", function () {
+        const postImages = document.querySelectorAll(".post-content img");
+        postImages.forEach(function (img) {
+          if (!img.getAttribute("loading")) {
+            img.setAttribute("loading", "lazy");
+          }
+          if (!img.getAttribute("decoding")) {
+            img.setAttribute("decoding", "async");
+          }
+        });
+      });
+
+      function fixTaskLists() {
+        document.querySelectorAll('.post-content .task-list-item').forEach(function (item) {
+          const label = item.querySelector('.task-list-item-label');
+          if (label && label.previousElementSibling && label.previousElementSibling.tagName !== 'INPUT') {
+            label.remove();
+          }
+        });
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", fixTaskLists);
+      } else {
+        fixTaskLists();
+      }
+
+      // 架构图与插图原生灯箱放大模式 (Diagram Zoom Lightbox)
+      function initDiagramZoom() {
+        const postImages = document.querySelectorAll(".post-content img");
+        if (postImages.length === 0) return;
+
+        // 构建灯箱 DOM 结构
+        const overlay = document.createElement("div");
+        overlay.className = "diagram-zoom-overlay";
+        overlay.innerHTML = `
+          <div class="diagram-zoom-hint">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <span>滚轮缩放 · 拖拽平移 · 双击切换 · ESC退出</span>
+          </div>
+          <button class="diagram-zoom-close" title="关闭 (ESC)">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+          <div class="diagram-zoom-stage">
+            <img class="diagram-zoom-img" src="" alt="Zoomed diagram" draggable="false" />
+          </div>
+          <div class="diagram-zoom-toolbar">
+            <button class="diagram-zoom-btn btn-zoom-out" title="缩小 (-)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            </button>
+            <span class="diagram-zoom-info">100%</span>
+            <button class="diagram-zoom-btn btn-zoom-in" title="放大 (+)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            </button>
+            <button class="diagram-zoom-btn btn-reset" title="重置适应 (0)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>
+            </button>
+            <button class="diagram-zoom-btn btn-open-raw" title="在新标签页查看高清原图">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+            </button>
+          </div>
+        `;
+        document.body.appendChild(overlay);
+
+        const stage = overlay.querySelector(".diagram-zoom-stage");
+        const zoomImg = overlay.querySelector(".diagram-zoom-img");
+        const scaleInfo = overlay.querySelector(".diagram-zoom-info");
+        const closeBtn = overlay.querySelector(".diagram-zoom-close");
+        const zoomInBtn = overlay.querySelector(".btn-zoom-in");
+        const zoomOutBtn = overlay.querySelector(".btn-zoom-out");
+        const resetBtn = overlay.querySelector(".btn-reset");
+        const rawBtn = overlay.querySelector(".btn-open-raw");
+
+        let currentScale = 1;
+        let translateX = 0;
+        let translateY = 0;
+        let isDragging = false;
+        let startX = 0;
+        let startY = 0;
+        let origTx = 0;
+        let origTy = 0;
+        let currentRawSrc = "";
+
+        function updateTransform() {
+          zoomImg.style.transform = `translate(${translateX}px, ${translateY}px) scale(${currentScale})`;
+          scaleInfo.textContent = Math.round(currentScale * 100) + "%";
+          if (currentScale > 1) {
+            stage.classList.add("can-drag");
+          } else {
+            stage.classList.remove("can-drag");
+          }
+        }
+
+        function openModal(src, alt) {
+          currentRawSrc = src;
+          zoomImg.src = src;
+          zoomImg.alt = alt || "Diagram";
+          currentScale = 1;
+          translateX = 0;
+          translateY = 0;
+          updateTransform();
+          overlay.classList.add("active");
+          document.body.style.overflow = "hidden";
+        }
+
+        function closeModal() {
+          overlay.classList.remove("active");
+          document.body.style.overflow = "";
+          setTimeout(() => {
+            zoomImg.src = "";
+          }, 250);
+        }
+
+        // 为正文图片绑定点击事件
+        postImages.forEach(img => {
+          img.setAttribute("title", "点击放大查看高清全景图");
+          img.addEventListener("click", e => {
+            e.preventDefault();
+            e.stopPropagation();
+            openModal(img.currentSrc || img.src, img.alt);
+          });
+        });
+
+        // 按钮事件
+        closeBtn.addEventListener("click", closeModal);
+        zoomInBtn.addEventListener("click", e => {
+          e.stopPropagation();
+          currentScale = Math.min(currentScale * 1.25, 5);
+          updateTransform();
+        });
+        zoomOutBtn.addEventListener("click", e => {
+          e.stopPropagation();
+          currentScale = Math.max(currentScale * 0.8, 0.4);
+          updateTransform();
+        });
+        resetBtn.addEventListener("click", e => {
+          e.stopPropagation();
+          currentScale = 1;
+          translateX = 0;
+          translateY = 0;
+          updateTransform();
+        });
+        rawBtn.addEventListener("click", e => {
+          e.stopPropagation();
+          if (currentRawSrc) window.open(currentRawSrc, "_blank");
+        });
+
+        // 鼠标滚轮缩放
+        stage.addEventListener("wheel", e => {
+          e.preventDefault();
+          const factor = e.deltaY < 0 ? 1.15 : 0.85;
+          currentScale = Math.min(Math.max(currentScale * factor, 0.4), 5);
+          updateTransform();
+        }, { passive: false });
+
+        // 双击在 1x 与 2x 间切换
+        stage.addEventListener("dblclick", e => {
+          e.preventDefault();
+          if (currentScale > 1.2) {
+            currentScale = 1;
+            translateX = 0;
+            translateY = 0;
+          } else {
+            currentScale = 2;
+          }
+          updateTransform();
+        });
+
+        // 拖拽平移
+        stage.addEventListener("mousedown", e => {
+          if (e.target === closeBtn || e.target.closest(".diagram-zoom-toolbar")) return;
+          isDragging = true;
+          startX = e.clientX;
+          startY = e.clientY;
+          origTx = translateX;
+          origTy = translateY;
+          stage.classList.add("dragging");
+        });
+
+        window.addEventListener("mousemove", e => {
+          if (!isDragging) return;
+          translateX = origTx + (e.clientX - startX);
+          translateY = origTy + (e.clientY - startY);
+          updateTransform();
+        });
+
+        window.addEventListener("mouseup", () => {
+          if (isDragging) {
+            isDragging = false;
+            stage.classList.remove("dragging");
+          }
+        });
+
+        // 点击背景遮罩关闭（非拖拽位移触发）
+        stage.addEventListener("click", e => {
+          if (e.target === stage && Math.abs(translateX - origTx) < 5 && Math.abs(translateY - origTy) < 5) {
+            closeModal();
+          }
+        });
+
+        // 键盘快捷键监听
+        window.addEventListener("keydown", e => {
+          if (!overlay.classList.contains("active")) return;
+          if (e.key === "Escape") {
+            closeModal();
+          } else if (e.key === "+" || e.key === "=") {
+            currentScale = Math.min(currentScale * 1.25, 5);
+            updateTransform();
+          } else if (e.key === "-" || e.key === "_") {
+            currentScale = Math.max(currentScale * 0.8, 0.4);
+            updateTransform();
+          } else if (e.key === "0") {
+            currentScale = 1;
+            translateX = 0;
+            translateY = 0;
+            updateTransform();
+          }
+        });
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", initDiagramZoom);
+      } else {
+        initDiagramZoom();
+      }
+    </script>
+  </body>
+</html>
