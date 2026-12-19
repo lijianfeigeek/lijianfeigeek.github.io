@@ -140,6 +140,7 @@
             h: item.h || '',
             a: item.a || '',
             c: item.c || 0,
+            n: item.n ? 1 : 0,
             tLower,
             sLower,
             gLower,
@@ -581,7 +582,7 @@
       return;
     }
 
-    const recentPosts = posts.slice(0, 6);
+    const recentPosts = posts.filter(p => !p.n).slice(0, 6);
     let html = '<div class="gs-quick-panel">';
     if (topTags.length) {
       html += '<div class="gs-quick-section-title">热门标签速查</div><div class="gs-quick-tags">';
@@ -639,10 +640,12 @@
         ? `<div class="gs-result-snippet">${highlightText(r.snippet, modalCurrentTokens)}</div>`
         : '';
 
+      const noteBadgeHtml = p.n ? '<span class="gs-badge gs-badge-note">笔记</span>' : '';
       html +=
         `<a href="${escapeHtml(p.url)}" class="gs-result-item${selectedCls}" data-idx="${i}">` +
           `<div class="gs-result-top">` +
             `<div class="gs-result-title">${highlightText(p.t, modalCurrentTokens)}</div>` +
+            noteBadgeHtml +
             `<span class="gs-badge ${b.cls}">${b.text}</span>` +
           `</div>` +
           `<div class="gs-result-meta">` +
