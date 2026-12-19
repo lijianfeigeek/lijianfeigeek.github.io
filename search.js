@@ -425,6 +425,7 @@
   let modalStatus = null;
   let modalResultsBody = null;
   let modalScope = 'all';
+  let modalQuickTab = 'public';
   let modalCurrentResults = [];
   let modalCurrentTokens = [];
   let modalRenderLimit = 40;
@@ -572,17 +573,25 @@
   function renderModalQuickPanel() {
     const statusLeft = modalStatus.querySelector('.gs-status-text');
     const statusRight = modalStatus.querySelector('.gs-status-right');
+    const publicPostsAll = posts.filter(p => !p.n);
+    const notePostsAll = posts.filter(p => p.n);
+
     statusLeft.textContent = metaLoaded
-      ? `全站共 ${totalPosts} 篇技术文章已就绪`
+      ? `全站共 ${totalPosts} 篇（公开 ${publicPostsAll.length} · 站内笔记 ${notePostsAll.length}）`
       : '正在加载全站索引...';
-    statusRight.innerHTML = '';
+    statusRight.innerHTML = metaLoaded
+      ? '<a href="/notes/" class="gs-notes-portal-link">查看全部站内笔记 →</a>'
+      : '';
 
     if (!metaLoaded) {
       modalResultsBody.innerHTML = '<div class="gs-empty-state">正在加载全站文章索引...</div>';
       return;
     }
 
-    const recentPosts = posts.filter(p => !p.n).slice(0, 6);
+    const displayPosts = modalQuickTab === 'notes'
+      ? notePostsAll.slice(0, 12)
+      : publicPostsAll.slice(0, 6);
+
     let html = '<div class="gs-quick-panel">';
     if (topTags.length) {
       html += '<div class="gs-quick-section-title">热门标签速查</div><div class="gs-quick-tags">';
@@ -591,16 +600,26 @@
       });
       html += '</div>';
     }
-    html += '<div class="gs-quick-section-title">最新发布文章</div>';
-    recentPosts.forEach((p, idx) => {
+    html +=
+      '<div class="gs-quick-tabs-row">' +
+        `<button type="button" class="gs-quick-tab-btn${modalQuickTab === 'public' ? ' is-active' : ''}" data-quick-tab="public">最新发布文章</button>` +
+        `<button type="button" class="gs-quick-tab-btn${modalQuickTab === 'notes' ? ' is-active' : ''}" data-quick-tab="notes">站内笔记 (${notePostsAll.length})</button>` +
+      '</div>';
+
+    displayPosts.forEach((p, idx) => {
+      const noteBadgeHtml = p.n ? '<span class="gs-badge gs-badge-note">笔记</span>' : '';
       html +=
         `<a href="${escapeHtml(p.url)}" class="gs-result-item${idx === 0 ? ' is-selected' : ''}" data-idx="${idx}">` +
-          `<div class="gs-result-top"><div class="gs-result-title">${escapeHtml(p.t)}</div></div>` +
+          `<div class="gs-result-top"><div class="gs-result-title">${escapeHtml(p.t)}</div>${noteBadgeHtml}</div>` +
           `<div class="gs-result-meta"><span>${escapeHtml(p.d)}</span>` +
             p.g.slice(0, 3).map(t => `<span class="gs-result-tag"># ${escapeHtml(t)}</span>`).join('') +
           `</div>` +
         `</a>`;
     });
+
+    if (modalQuickTab === 'notes' && notePostsAll.length > 0) {
+      html += `<a href="/notes/" class="gs-notes-all-btn">浏览全部 ${notePostsAll.length} 篇站内技术笔记时间线 (/notes/) →</a>`;
+    }
     html += '</div>';
     modalResultsBody.innerHTML = html;
     modalSelectedIdx = 0;
@@ -612,6 +631,14 @@
         modalClearBtn.classList.add('is-visible');
         modalInput.focus();
         triggerModalSearch();
+      });
+    });
+
+    modalResultsBody.querySelectorAll('.gs-quick-tab-btn').forEach(tabBtn => {
+      tabBtn.addEventListener('click', () => {
+        modalQuickTab = tabBtn.getAttribute('data-quick-tab') || 'public';
+        renderModalQuickPanel();
+        modalInput.focus();
       });
     });
   }
@@ -795,10 +822,12 @@
     const statusRight = searchWrapper.querySelector('.archive-status-right');
     let archiveScope = 'all';
 
-    // 归档页打开后空闲预热全站热索引，更新真实总篇数提示
+    // 归档页打开后空闲预热全站热索引，更新真实总篇数提示与站内笔记库入口
     ensureMetaLoaded().then(() => {
       if (!inputEl.value.trim()) {
+        const noteCount = posts.filter(p => p.n).length;
         statusLeft.textContent = `全站共 ${totalPosts} 篇历史文章 · 输入关键词跨分页实时筛选`;
+        statusRight.innerHTML = `<a href="/notes/" class="gs-notes-portal-link">站内笔记归档 (${noteCount}) →</a> · 快捷键 ${escapeHtml(shortcutLabel)}`;
       }
     });
 
@@ -808,10 +837,13 @@
       liveResultsEl.innerHTML = '';
       staticListWrapper.style.display = '';
       if (paginationEl) paginationEl.style.display = '';
+      const noteCount = posts.filter(p => p.n).length;
       statusLeft.textContent = metaLoaded
         ? `全站共 ${totalPosts} 篇历史文章 · 输入关键词跨分页实时筛选`
         : '输入关键词即可跨分页实时检索全站全部历史文章';
-      statusRight.textContent = '快捷键 ' + shortcutLabel;
+      statusRight.innerHTML = metaLoaded
+        ? `<a href="/notes/" class="gs-notes-portal-link">站内笔记归档 (${noteCount}) →</a> · 快捷键 ${escapeHtml(shortcutLabel)}`
+        : '快捷键 ' + escapeHtml(shortcutLabel);
     }
 
     function renderArchiveResults(results, tokens) {
