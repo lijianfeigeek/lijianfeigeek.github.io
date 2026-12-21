@@ -1,0 +1,207 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="656" viewBox="0 0 1040 656" role="img" aria-labelledby="apksim-delta-title apksim-delta-desc">
+  <title id="apksim-delta-title">语义鸿沟桥接对照：Android ART/Bionic 原始路径向 HotSpot/macOS 宿主路径演进</title>
+  <desc id="apksim-delta-desc">通过 Before、Changes Ledger 与 After 三栏拓扑对比，展示 apksim 如何解决 ART 反射宽容性、间接口默认方法、AAPCS64 变参 ABI、Go 裸系统调用与 Linux epoll/eventfd 等六大语义冲突。</desc>
+  <defs>
+    <pattern id="delta-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#cbd5e1" opacity="0.5"/>
+    </pattern>
+    <marker id="delta-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M1,1 L9,5 L1,9 Z" fill="#64748b"/>
+    </marker>
+    <marker id="delta-arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M1,1 L9,5 L1,9 Z" fill="#0284c7"/>
+    </marker>
+    <style>
+      .t-title { font-family: 'Instrument Serif', 'Noto Serif SC', Georgia, serif; font-size: 23px; fill: #0f172a; font-weight: 600; }
+      .t-sub { font-family: 'Geist', 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif; font-size: 11.5px; fill: #475569; }
+      .t-panel { font-family: ui-monospace, Menlo, monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; fill: #334155; }
+      .t-node { font-family: 'Geist', 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif; font-size: 12.5px; font-weight: 600; fill: #0f172a; }
+      .t-mono { font-family: ui-monospace, Menlo, monospace; font-size: 9.5px; fill: #475569; }
+      .t-tag { font-family: ui-monospace, Menlo, monospace; font-size: 9px; font-weight: 700; }
+    </style>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="0" y="0" width="1040" height="656" fill="#f8fafc"/>
+  <rect x="0" y="0" width="1040" height="656" fill="url(#delta-dots)"/>
+
+  <!-- Header -->
+  <g transform="translate(36, 24)">
+    <text x="0" y="12" class="t-mono" style="font-weight:700;letter-spacing:0.1em;fill:#64748b;">ARCHITECTURE DELTA · BEFORE / CHANGES / AFTER</text>
+    <text x="0" y="38" class="t-title">同构 CPU 下的异构 ABI 鸿沟：ART/Bionic → HotSpot/Darwin 桥接拓扑</text>
+    <text x="0" y="57" class="t-sub">即使都在 Apple Silicon ARM64 上跑指令，Java 字节码、反射校验、JNI 变参与内核系统调用仍存在六大隐蔽陷阱</text>
+  </g>
+
+  <!-- LEFT PANEL: BEFORE (Android ART & Bionic Device) -->
+  <g transform="translate(36, 98)">
+    <rect x="0" y="0" width="316" height="500" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+    <rect x="0" y="0" width="316" height="36" rx="8" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="16" y="22" class="t-panel">BEFORE · ANDROID DEVICE</text>
+
+    <!-- Connectors -->
+    <path d="M 158 104 L 158 132" fill="none" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#delta-arr)"/>
+    <path d="M 158 204 L 158 232" fill="none" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#delta-arr)"/>
+    <path d="M 158 304 L 158 332" fill="none" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#delta-arr)"/>
+    <path d="M 158 404 L 158 432" fill="none" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#delta-arr)"/>
+
+    <!-- Node 1: DEX & ART -->
+    <g transform="translate(18, 52)">
+      <rect x="0" y="0" width="280" height="52" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="14" y="21" class="t-node">DEX 无类型寄存器 + ART 验证器</text>
+      <text x="14" y="39" class="t-mono">允许间接接口 super 调用 · 忽略类修饰符反射</text>
+    </g>
+
+    <!-- Node 2: Framework Binder -->
+    <g transform="translate(18, 136)">
+      <rect x="0" y="0" width="280" height="68" rx="6" fill="#fff1f2" stroke="#fda4af" stroke-dasharray="5,3" stroke-width="1.2"/>
+      <text x="14" y="22" class="t-node" style="fill:#9f1239;">[−] Robolectric 通用动态调用链</text>
+      <text x="14" y="40" class="t-sub">SwitchPoint + 异常堆栈清洗拖慢启动</text>
+      <text x="14" y="56" class="t-mono">静默调用未实现 native 默认返回 0/null</text>
+    </g>
+
+    <!-- Node 3: JNI AAPCS64 -->
+    <g transform="translate(18, 236)">
+      <rect x="0" y="0" width="280" height="68" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="14" y="22" class="t-node">ARM64 AAPCS64 变参 ABI</text>
+      <text x="14" y="40" class="t-sub">变参按寄存器 x0-x7 / v0-v7 传递</text>
+      <text x="14" y="56" class="t-mono">直接直连 macOS libSystem 会读错栈帧崩溃</text>
+    </g>
+
+    <!-- Node 4: Bionic & Go svc #0 -->
+    <g transform="translate(18, 336)">
+      <rect x="0" y="0" width="280" height="68" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="14" y="22" class="t-node">Bionic C 库与 Go 裸系统调用</text>
+      <text x="14" y="40" class="t-sub">依赖 epoll / eventfd / timerfd / TPIDR_EL0</text>
+      <text x="14" y="56" class="t-mono">macOS 下 svc #0 触发 SIGSYS · sem_init ENOSYS</text>
+    </g>
+
+    <!-- Node 5: Linux Kernel -->
+    <g transform="translate(18, 436)">
+      <rect x="0" y="0" width="280" height="48" rx="6" fill="#fff1f2" stroke="#fda4af" stroke-dasharray="5,3" stroke-width="1.2"/>
+      <text x="14" y="21" class="t-node" style="fill:#9f1239;">[−] Android Linux Kernel &amp; Zygote</text>
+      <text x="14" y="38" class="t-mono">独立内核态 · 高昂进程与虚拟化开销</text>
+    </g>
+  </g>
+
+  <!-- CENTER PANEL: CHANGES LEDGER -->
+  <g transform="translate(368, 98)">
+    <rect x="0" y="0" width="304" height="500" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+    <rect x="0" y="0" width="304" height="36" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+    <text x="16" y="22" class="t-panel">CHANGES LEDGER · 变更清册</text>
+
+    <!-- Entry 1 -->
+    <g transform="translate(16, 52)">
+      <rect x="0" y="0" width="272" height="62" rx="4" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+      <text x="10" y="18" class="t-tag" style="fill:#0284c7;">Δ CHANGED · MethodTranslator &amp; ArtAccess</text>
+      <text x="10" y="36" class="t-sub">并查集推断 + 间接接口重写为直接父接口</text>
+      <text x="10" y="52" class="t-mono">反射调用前注入 ArtAccess 校验，还原 ART 规则</text>
+    </g>
+
+    <!-- Entry 2 -->
+    <g transform="translate(16, 126)">
+      <rect x="0" y="0" width="272" height="62" rx="4" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+      <text x="10" y="18" class="t-tag" style="fill:#0284c7;">Δ REWIRED · InvokeDynamicSupport</text>
+      <text x="10" y="36" class="t-sub">去除 SwitchPoint 守卫，直绑 Shadow 或原方法</text>
+      <text x="10" y="52" class="t-mono">结合 Gaps 探针追踪未覆盖的框架 Native 缺口</text>
+    </g>
+
+    <!-- Entry 3 -->
+    <g transform="translate(16, 200)">
+      <rect x="0" y="0" width="272" height="62" rx="4" fill="#fff1f2" stroke="#fda4af" stroke-width="1.2"/>
+      <text x="10" y="18" class="t-tag" style="fill:#be123c;">+ ADDED · jnibridge &amp; jt_common</text>
+      <text x="10" y="36" class="t-sub">16,384 个返回地址桩识别 ELF 发起的变参 JNI</text>
+      <text x="10" y="52" class="t-mono">按 JVMTI 方法签名重建 jvalue[] 转发至 HotSpot</text>
+    </g>
+
+    <!-- Entry 4 -->
+    <g transform="translate(16, 274)">
+      <rect x="0" y="0" width="272" height="62" rx="4" fill="#fff1f2" stroke="#fda4af" stroke-width="1.2"/>
+      <text x="10" y="18" class="t-tag" style="fill:#be123c;">+ ADDED · rawsyscalls.c 指令重写</text>
+      <text x="10" y="36" class="t-sub">加载期将 Go 的 svc #0 与 mrs tpidr_el0 改为分支</text>
+      <text x="10" y="52" class="t-mono">切换 128 KB 独立内核模拟栈执行 linux_syscall</text>
+    </g>
+
+    <!-- Entry 5 -->
+    <g transform="translate(16, 348)">
+      <rect x="0" y="0" width="272" height="62" rx="4" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+      <text x="10" y="18" class="t-tag" style="fill:#0284c7;">Δ CHANGED · bionic_events &amp; census</text>
+      <text x="10" y="36" class="t-sub">kqueue 模拟 epoll · Mach 信号量替换 sem_t</text>
+      <text x="10" y="52" class="t-mono">native_census 阻断语义冲突符号，拒绝静默错乱</text>
+    </g>
+
+    <!-- Entry 6 -->
+    <g transform="translate(16, 422)">
+      <rect x="0" y="0" width="272" height="62" rx="4" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+      <text x="10" y="18" class="t-tag" style="fill:#64748b;">− REMOVED · 独立 OS 内核与多进程隔离</text>
+      <text x="10" y="36" class="t-sub">android:process 合并至单 JVM，节省 GB 级内存</text>
+      <text x="10" y="52" class="t-mono">代价：多进程隔离静态状态 &amp; 外部隔离 Provider 跳过</text>
+    </g>
+  </g>
+
+  <!-- RIGHT PANEL: AFTER (apksim on Apple Silicon / Linux) -->
+  <g transform="translate(688, 98)">
+    <rect x="0" y="0" width="316" height="500" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.3"/>
+    <rect x="0" y="0" width="316" height="36" rx="8" fill="#e0f2fe" stroke="#bae6fd" stroke-width="1"/>
+    <text x="16" y="22" class="t-panel" style="fill:#0369a1;">AFTER · APKSIM HOST PROCESS</text>
+
+    <!-- Connectors -->
+    <path d="M 158 108 L 158 134" fill="none" stroke="#0284c7" stroke-width="1.5" marker-end="url(#delta-arr-blue)"/>
+    <path d="M 158 206 L 158 234" fill="none" stroke="#0284c7" stroke-width="1.5" marker-end="url(#delta-arr-blue)"/>
+    <path d="M 158 306 L 158 334" fill="none" stroke="#0284c7" stroke-width="1.5" marker-end="url(#delta-arr-blue)"/>
+    <path d="M 158 406 L 158 434" fill="none" stroke="#0284c7" stroke-width="1.5" marker-end="url(#delta-arr-blue)"/>
+
+    <!-- Node 1: HotSpot Typed Bytecode -->
+    <g transform="translate(18, 52)">
+      <rect x="0" y="0" width="280" height="56" rx="6" fill="#f0f9ff" stroke="#7dd3fc" stroke-width="1.2"/>
+      <text x="14" y="22" class="t-node">HotSpot 强类型字节码 + ArtAccess</text>
+      <text x="14" y="40" class="t-mono">5,400 类约 0.6 s 译完 · 跨包反射零崩溃</text>
+    </g>
+
+    <!-- Node 2: Direct CallSites + Gaps -->
+    <g transform="translate(18, 136)">
+      <rect x="0" y="0" width="280" height="70" rx="6" fill="#f0f9ff" stroke="#7dd3fc" stroke-width="1.2"/>
+      <text x="14" y="22" class="t-node">ConstantCallSite 直绑 + Gaps 探针</text>
+      <text x="14" y="40" class="t-sub">消除 1/4 冷启动耗时与 ~35-50 MB 链开销</text>
+      <text x="14" y="57" class="t-mono">85 项无害原生基线外，新缺口直接阻断报警</text>
+    </g>
+
+    <!-- Node 3: JNI Bridge -->
+    <g transform="translate(18, 236)">
+      <rect x="0" y="0" width="280" height="70" rx="6" fill="#fff1f2" stroke="#e11d48" stroke-width="1.4"/>
+      <text x="14" y="22" class="t-node" style="fill:#881337;">[+] 变参 ABI 翻译网关 (jnibridge)</text>
+      <text x="14" y="40" class="t-sub">捕获寄存器参数转成标准 Call*MethodA 数组</text>
+      <text x="14" y="57" class="t-mono">同步修正 ClassLoader.loadClass 斜杠描述符</text>
+    </g>
+
+    <!-- Node 4: Bionic + Syscall Shim -->
+    <g transform="translate(18, 336)">
+      <rect x="0" y="0" width="280" height="70" rx="6" fill="#f0f9ff" stroke="#7dd3fc" stroke-width="1.2"/>
+      <text x="14" y="22" class="t-node">[+] kqueue / Mach / 裸指令重写垫片</text>
+      <text x="14" y="40" class="t-sub">libuv / Dart eventfd / mio 跨端直接执行</text>
+      <text x="14" y="57" class="t-mono">未实现符号走缺失桩按返回约定安全报错</text>
+    </g>
+
+    <!-- Node 5: macOS / Linux Host -->
+    <g transform="translate(18, 436)">
+      <rect x="0" y="0" width="280" height="48" rx="6" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="14" y="21" class="t-node">Apple Silicon Darwin / Linux 容器</text>
+      <text x="14" y="38" class="t-mono">~70 MB 空闲内存 · 0.20–0.36 s 热启动首帧</text>
+    </g>
+  </g>
+
+  <!-- Bottom Legend -->
+  <g transform="translate(36, 622)">
+    <rect x="0" y="4" width="12" height="12" rx="2" fill="#fff1f2" stroke="#e11d48" stroke-width="1.2"/>
+    <text x="18" y="14" class="t-sub">焦点变更 / 核心新增桥接层</text>
+    <rect x="210" y="4" width="12" height="12" rx="2" fill="#f0f9ff" stroke="#0284c7" stroke-width="1.2"/>
+    <text x="228" y="14" class="t-sub">目标宿主单进程等价能力</text>
+    <rect x="406" y="4" width="12" height="12" rx="2" fill="#fff1f2" stroke="#fda4af" stroke-dasharray="3,2" stroke-width="1.2"/>
+    <text x="424" y="14" class="t-sub">被裁剪或替换的原始路径</text>
+  </g>
+
+  <!-- Brand Watermark -->
+  <g transform="translate(870.0, 620.0)" opacity="0.88">
+    <rect x="0" y="0" width="146" height="22" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9"/>
+    <text x="73" y="14.5" fill="#475569" font-size="9.5" font-family="var(--font-mono, ui-monospace, Menlo, monospace)" font-weight="500" text-anchor="middle">https://lijianfei.com</text>
+  </g>
+</svg>
