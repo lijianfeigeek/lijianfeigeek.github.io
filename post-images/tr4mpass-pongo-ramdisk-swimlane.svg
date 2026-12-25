@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="580" viewBox="0 0 1120 580" role="img" aria-labelledby="tp-swim-title tp-swim-desc">
+  <title id="tp-swim-title">tr4mpass E20–E68 后利用演进泳道图：从 IPSW 死胡同到 PongoOS 与 KPF 1 KiB 补丁</title>
+  <desc id="tp-swim-desc">跨三个泳道（Mac IOKit 主机侧、USB/BootROM/PongoOS 引导层、iOS 内核与 APFS 系统/数据卷）展示 tr4mpass 如何发现 gaster 清零 dfu_handle_bus_reset 导致 iBSS 无法启动，转而采用 ra1npoc Stage 2 与单次切换 PongoOS (0x4141)，并用 88,064 字节 1 KiB 对齐规避 KPF 末尾短包 STALL 死锁，最终在 E65-E68 遭遇 disk0s1s2 Data 分区 rc=75 挂载壁垒。</desc>
+  <defs>
+    <marker id="tp-s-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+    </marker>
+    <marker id="tp-s-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+    </marker>
+    <marker id="tp-s-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+    </marker>
+    <marker id="tp-s-muted" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#94a3b8"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="580" fill="#f8fafc"/>
+
+  <!-- Header -->
+  <g transform="translate(36, 24)">
+    <text x="0" y="12" fill="#5a6580" font-size="9" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace" letter-spacing="0.16em">SWIMLANE · POST-EXPLOIT EVOLUTION (E20–E68 LAB LOG)</text>
+    <text x="0" y="38" fill="#0f172a" font-size="20" font-weight="700" font-family="'Geist', 'Noto Sans SC', 'PingFang SC', sans-serif">pwn 之后如何把 Ramdisk 塞进内核：PongoOS 单跳迁移与 1 KiB 补丁真相</text>
+  </g>
+
+  <!-- Swimlane horizontal containers & dividers -->
+  <!-- Lane 1: Host macOS -->
+  <g transform="translate(36, 88)">
+    <rect x="0" y="0" width="1048" height="136" rx="6" fill="#ffffff" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+    <rect x="0" y="0" width="132" height="136" rx="6" fill="#f1f5f9" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+    <text x="66" y="60" fill="#0f172a" font-size="11.5" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">Host macOS</text>
+    <text x="66" y="80" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">IOKit / tools</text>
+  </g>
+
+  <!-- Lane 2: Boot / USB / PongoOS -->
+  <g transform="translate(36, 236)">
+    <rect x="0" y="0" width="1048" height="136" rx="6" fill="#ffffff" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+    <rect x="0" y="0" width="132" height="136" rx="6" fill="#f1f5f9" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+    <text x="66" y="60" fill="#0f172a" font-size="11.5" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">Boot / USB 层</text>
+    <text x="66" y="80" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">DFU → 0x4141</text>
+  </g>
+
+  <!-- Lane 3: iOS Kernel & APFS -->
+  <g transform="translate(36, 384)">
+    <rect x="0" y="0" width="1048" height="136" rx="6" fill="#ffffff" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+    <rect x="0" y="0" width="132" height="136" rx="6" fill="#f1f5f9" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+    <text x="66" y="60" fill="#0f172a" font-size="11.5" font-weight="700" font-family="'Geist', 'Noto Sans SC', sans-serif" text-anchor="middle">iOS 内核 / APFS</text>
+    <text x="66" y="80" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">SSH / disk0s1</text>
+  </g>
+
+  <!-- Connectors (drawn BEFORE step boxes) -->
+  <!-- Host E21-E25 -> Boot gaster dead-end -->
+  <path d="M 276 196 V 264" fill="none" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#tp-s-muted)"/>
+  <!-- Boot gaster dead-end -> Host ra1npoc pivot -->
+  <path d="M 364 304 H 416 Q 424 304 424 296 V 164 Q 424 156 432 156 H 444" fill="none" stroke="#2e5aa8" stroke-width="1.4" marker-end="url(#tp-s-link)"/>
+  <!-- Host ra1npoc -> Boot pongoOS 0x4141 -->
+  <path d="M 528 196 V 264" fill="none" stroke="#2e5aa8" stroke-width="1.4" marker-end="url(#tp-s-link)"/>
+  <!-- Boot pongoOS -> Host pongo_upload 1 KiB -->
+  <path d="M 616 304 H 644 Q 652 304 652 296 V 164 Q 652 156 660 156 H 672" fill="none" stroke="#bf4520" stroke-width="1.5" marker-end="url(#tp-s-accent)"/>
+  <!-- Host pongo_upload 1 KiB -> Boot modload + ramdisk -->
+  <path d="M 760 196 V 264" fill="none" stroke="#bf4520" stroke-width="1.5" marker-end="url(#tp-s-accent)"/>
+  <!-- Boot modload -> Kernel SSH OK -->
+  <path d="M 760 344 V 412" fill="none" stroke="#2e5aa8" stroke-width="1.4" marker-end="url(#tp-s-link)"/>
+  <!-- Kernel SSH OK -> Kernel Data mount block -->
+  <path d="M 852 452 H 888" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#tp-s-accent)"/>
+
+  <!-- Connector labels -->
+  <rect x="380" y="216" width="92" height="14" rx="2" fill="#f8fafc"/>
+  <text x="426" y="226" fill="#2e5aa8" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">E26 弃 IPSW</text>
+
+  <rect x="610" y="216" width="84" height="14" rx="2" fill="#f8fafc"/>
+  <text x="652" y="226" fill="#bf4520" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace" text-anchor="middle">E60-64 1KiB</text>
+
+  <!-- Step boxes: Lane 1 (Host macOS) -->
+  <g transform="translate(192, 116)">
+    <rect x="0" y="0" width="172" height="80" rx="6" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.1" stroke-dasharray="4,3"/>
+    <text x="12" y="22" fill="#475569" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace">E21–E25 · IPSW 死路</text>
+    <text x="12" y="42" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif">irecovery -f 推 iBSS</text>
+    <text x="12" y="62" fill="#5a6580" font-size="9" font-family="'Geist', 'Noto Sans SC', sans-serif">3 次重连且加密镜像拒启</text>
+  </g>
+
+  <g transform="translate(444, 116)">
+    <rect x="0" y="0" width="172" height="80" rx="6" fill="#ffffff" stroke="#2e5aa8" stroke-width="1.2"/>
+    <text x="12" y="22" fill="#2e5aa8" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace">E26–E28 · 单跳转向</text>
+    <text x="12" y="42" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif">ra1npoc + NO_AUTOBOOT</text>
+    <text x="12" y="62" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, Menlo, monospace">pongoOS_len = 0x3F2F8</text>
+  </g>
+
+  <g transform="translate(672, 116)">
+    <rect x="0" y="0" width="180" height="80" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.4"/>
+    <text x="12" y="22" fill="#bf4520" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace">E60–E64 · 1 KiB 对齐</text>
+    <text x="12" y="42" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif">pongo_upload 零填充</text>
+    <text x="12" y="62" fill="#334155" font-size="9" font-family="'Geist Mono', ui-monospace, Menlo, monospace">88,064 B (+440B) 避 0xe0004051</text>
+  </g>
+
+  <!-- Step boxes: Lane 2 (Boot / USB / PongoOS) -->
+  <g transform="translate(192, 264)">
+    <rect x="0" y="0" width="172" height="80" rx="6" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.1" stroke-dasharray="4,3"/>
+    <text x="12" y="22" fill="#475569" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace">E25 · PAYLOAD_A9.S</text>
+    <text x="12" y="42" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif">总线复位回调被清零</text>
+    <text x="12" y="62" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, Menlo, monospace">str xzr, [dfu_handle_bus_reset]</text>
+  </g>
+
+  <g transform="translate(444, 264)">
+    <rect x="0" y="0" width="172" height="80" rx="6" fill="#ffffff" stroke="#2e5aa8" stroke-width="1.2"/>
+    <text x="12" y="22" fill="#2e5aa8" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace">E28 · 永久交互窗口</text>
+    <text x="12" y="42" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif">PongoOS Shell (0x4141)</text>
+    <text x="12" y="62" fill="#5a6580" font-size="9" font-family="'Geist', 'Noto Sans SC', sans-serif">EP2 批量传输 + 无超时驻留</text>
+  </g>
+
+  <g transform="translate(672, 264)">
+    <rect x="0" y="0" width="180" height="80" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
+    <text x="12" y="22" fill="#4f5d75" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace">E64 · 确定性引导链</text>
+    <text x="12" y="42" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif">modload + ramdisk + bootx</text>
+    <text x="12" y="62" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, Menlo, monospace">50.3 MB HFS · 16KiB 会丢短包符</text>
+  </g>
+
+  <!-- Step boxes: Lane 3 (iOS Kernel & APFS) -->
+  <g transform="translate(672, 412)">
+    <rect x="0" y="0" width="180" height="80" rx="6" fill="#ffffff" stroke="#2e5aa8" stroke-width="1.3"/>
+    <text x="12" y="22" fill="#2e5aa8" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace">E64 · SHELL_OK TRY1</text>
+    <text x="12" y="42" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif">SSH Ramdisk 就绪</text>
+    <text x="12" y="62" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, Menlo, monospace">iproxy 2223:22 · 实卷可读写</text>
+  </g>
+
+  <g transform="translate(888, 412)">
+    <rect x="0" y="0" width="180" height="80" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.3"/>
+    <text x="12" y="22" fill="#bf4520" font-size="8" font-weight="600" font-family="'Geist Mono', ui-monospace, Menlo, monospace">E65–E68 · 现存断点</text>
+    <text x="12" y="42" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans SC', sans-serif">半改系统卷重启 + 数据壁垒</text>
+    <text x="12" y="62" fill="#334155" font-size="9" font-family="'Geist Mono', ui-monospace, Menlo, monospace">disk0s1s2 mount rc=75 Busy</text>
+  </g>
+
+  <!-- Footer Legend -->
+  <g transform="translate(36, 540)">
+    <rect x="0" y="2" width="12" height="12" rx="2" fill="#ffffff" stroke="#2e5aa8" stroke-width="1.2"/>
+    <text x="18" y="12" fill="#4f5d75" font-size="10" font-family="'Geist', 'Noto Sans SC', sans-serif">E26–E64 已验证跑通的单跳 PongoOS 链</text>
+    <rect x="276" y="2" width="12" height="12" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+    <text x="294" y="12" fill="#4f5d75" font-size="10" font-family="'Geist', 'Noto Sans SC', sans-serif">关键绕过修复（1 KiB 补丁）与现存 Data 分区断点</text>
+    <rect x="616" y="2" width="12" height="12" rx="2" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3,2"/>
+    <text x="634" y="12" fill="#4f5d75" font-size="10" font-family="'Geist', 'Noto Sans SC', sans-serif">已证伪的传统 IPSW / iBSS 路线</text>
+  </g>
+
+  <!-- Brand Watermark -->
+  <g transform="translate(950, 544)" opacity="0.88">
+    <rect x="0" y="0" width="146" height="22" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9"/>
+    <text x="73" y="14.5" fill="#475569" font-size="9.5" font-family="var(--font-mono, ui-monospace, Menlo, monospace)" font-weight="500" text-anchor="middle">https://lijianfei.com</text>
+  </g>
+</svg>
